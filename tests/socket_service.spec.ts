@@ -1877,6 +1877,52 @@ test.group('socket service', () => {
     }
   })
 
+  test('joins a member once when its other socket leaves during the presence fetch', async ({ assert }) => {
+    const joins: string[] = []
+
+    class RoomChannel extends BaseChannel {
+      static pattern = 'presence/:roomId'
+      static options = { presence: true }
+
+      getPresenceInfo() {
+        return { id: 'alice', data: {} }
+      }
+
+      async onMemberJoin(_socket: unknown, member: { id: string }) {
+        joins.push(member.id)
+      }
+    }
+
+    // Every presence snapshot waits this long for other nodes on the bus.
+    const transport = { ...makeTransportConfig(), presenceTimeout: 100 }
+    const httpServer = createServer()
+    const socket = new SocketService()
+    const router = new ChannelRouter()
+    router.register(RoomChannel)
+    const presence = new PresenceManager()
+    socket.setPresenceManager(presence)
+    await socket.boot({ httpServer, config: { transport }, channelRouter: router, logger: makeLogger() })
+    const port = await listen(httpServer)
+    const firstTab = await connectClient(port)
+    const secondTab = await connectClient(port)
+
+    try {
+      await sendAndWaitForAck(firstTab, { type: 'subscribe', channel: 'presence/a' })
+      const secondJoin = sendAndWaitForAck(secondTab, { type: 'subscribe', channel: 'presence/a' })
+      // The second tab has joined, so its snapshot is now waiting on the bus.
+      await waitFor(() => presence.getLocalSockets('presence/a').length === 2)
+      await sendAndWaitForAck(firstTab, { type: 'unsubscribe', channel: 'presence/a' })
+      await secondJoin
+
+      assert.deepEqual(joins, ['alice'])
+    } finally {
+      firstTab.terminate()
+      secondTab.terminate()
+      await socket.close()
+      await closeHttpServer(httpServer)
+    }
+  })
+
   test('announces a member that leaves while its onJoin is running', async ({ assert }) => {
     const joinStarted = Promise.withResolvers<void>()
     const releaseJoin = Promise.withResolvers<void>()
