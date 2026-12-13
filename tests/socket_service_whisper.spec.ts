@@ -1,5 +1,5 @@
-import { createServer, type Server as HttpServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
+import { createServer, type Server as HttpServer } from 'node:http'
 import { test } from '@japa/runner'
 import { WebSocket } from 'ws'
 import { BaseChannel } from '../src/base_channel.js'
@@ -44,10 +44,7 @@ async function waitFor(assertion: () => boolean, timeout = 5000): Promise<void> 
   throw new Error('Timed out waiting for assertion')
 }
 
-async function waitForClose(
-  client: WebSocket,
-  timeout = 1000
-): Promise<{ code: number; reason: string }> {
+async function waitForClose(client: WebSocket, timeout = 1000): Promise<{ code: number; reason: string }> {
   return new Promise((resolve, reject) => {
     const timeoutId = setTimeout(() => {
       client.off('close', onClose)
@@ -97,7 +94,7 @@ function listenForEvents(client: WebSocket, event: string, received: unknown[]):
 
 async function sendAndWaitForAck(
   client: WebSocket,
-  message: Record<string, unknown>
+  message: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const id = randomUUID()
 
@@ -166,7 +163,7 @@ test.group('socket service whispers', () => {
             channel: 'chat/general',
           })
         ).ok,
-        true
+        true,
       )
       assert.equal(
         (
@@ -175,7 +172,7 @@ test.group('socket service whispers', () => {
             channel: 'chat/general',
           })
         ).ok,
-        true
+        true,
       )
 
       const whisperAck = await sendAndWaitForAck(sender, {
@@ -234,7 +231,7 @@ test.group('socket service whispers', () => {
             channel: 'chat/general',
           })
         ).ok,
-        true
+        true,
       )
       assert.equal(
         (
@@ -243,7 +240,7 @@ test.group('socket service whispers', () => {
             channel: 'chat/general',
           })
         ).ok,
-        true
+        true,
       )
       await waitFor(() => connectedSocketIds.length === 2)
 
@@ -272,9 +269,7 @@ test.group('socket service whispers', () => {
     }
   }).timeout(10_000)
 
-  test('rejects whispers from sockets that are not subscribed to the channel', async ({
-    assert,
-  }) => {
+  test('rejects whispers from sockets that are not subscribed to the channel', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }

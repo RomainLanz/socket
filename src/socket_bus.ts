@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { Bus } from '@boringnode/bus'
-import type { Serializable, TransportFactory } from '@boringnode/bus/types/core'
-import type { PresenceSocket } from './presence_manager.js'
-import { PresenceSocketFrame, type SerializablePresenceSocket } from './presence_socket_frame.js'
 import { parseDuration, toMilliseconds, type Duration } from './duration.js'
+import { PresenceSocketFrame, type SerializablePresenceSocket } from './presence_socket_frame.js'
+import type { PresenceSocket } from './presence_manager.js'
+import type { Serializable, TransportFactory } from '@boringnode/bus/types/core'
 
 export type { SerializablePresenceSocket } from './presence_socket_frame.js'
 
@@ -180,12 +180,11 @@ export class SocketBus {
 
   constructor(
     transport: SocketTransportConfig,
-    private handlers: SocketBusHandlers
+    private handlers: SocketBusHandlers,
   ) {
     this.#channel = transport.channel ?? DEFAULT_CHANNEL
     this.#presenceTimeout =
-      parseDuration('transport.presenceTimeout', transport.presenceTimeout) ??
-      DEFAULT_PRESENCE_TIMEOUT
+      parseDuration('transport.presenceTimeout', transport.presenceTimeout) ?? DEFAULT_PRESENCE_TIMEOUT
     // Validate before creating the transport: a driver opens its connections
     // as soon as it is created, and nothing would close them after a throw.
     const retryQueue = resolveRetryQueueConfig(transport.retryQueue)
@@ -298,7 +297,7 @@ export class SocketBus {
   }
 
   async #respondToPresenceRequest(
-    message: Extract<SocketBusMessage, { type: 'presence:sockets:request' }>
+    message: Extract<SocketBusMessage, { type: 'presence:sockets:request' }>,
   ): Promise<void> {
     if (this.#closing) return
 

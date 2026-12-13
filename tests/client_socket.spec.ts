@@ -5,8 +5,8 @@ import { BaseChannel } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
 import { resolveChannel, Socket as ClientSocket } from '../src/client/socket.js'
 import { SERVICE_RESTART_CODE, type ServerProtocolMessage } from '../src/shared_types.js'
-import type { ChannelAck, PresenceData } from '../src/client/types.js'
 import { SocketService } from './helpers/socket_service.js'
+import type { ChannelAck, PresenceData } from '../src/client/types.js'
 
 async function listen(httpServer: HttpServer): Promise<number> {
   await new Promise<void>((resolve) => {
@@ -66,7 +66,7 @@ function createSocketServer(
   httpServer: HttpServer,
   onSubscribe: (channelName: string, reply: SubscribeReply) => void,
   onMessage?: (event: string) => ChannelAck,
-  onWhisper?: (message: Record<string, unknown>) => void
+  onWhisper?: (message: Record<string, unknown>) => void,
 ) {
   const wsServer = new WebSocketServer({ server: httpServer, path: '/socket' })
 
@@ -94,7 +94,7 @@ function createSocketServer(
             id: message.id,
             type: 'ack',
             ...(onMessage?.(message.event) ?? { ok: true }),
-          })
+          }),
         )
       }
 
@@ -112,12 +112,7 @@ function createSocketServer(
   return wsServer
 }
 
-function broadcastChannelEvent(
-  wsServer: WebSocketServer,
-  channel: string,
-  event: string,
-  data: unknown
-) {
+function broadcastChannelEvent(wsServer: WebSocketServer, channel: string, event: string, data: unknown) {
   for (const client of wsServer.clients) {
     if (client.readyState === WebSocket.OPEN) {
       client.send(JSON.stringify({ type: 'event', channel, event, data }))
@@ -158,10 +153,7 @@ function mockWebSockets(cleanup: (restore: () => void) => void) {
 }
 
 test.group('client socket', () => {
-  test('preserves websocket URL schemes and rejects unsupported protocols', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('preserves websocket URL schemes and rejects unsupported protocols', async ({ assert, cleanup }) => {
     const sockets = mockWebSockets(cleanup)
     for (const [url, expected] of [
       ['http://example.com', 'ws://example.com/custom'],
@@ -182,10 +174,7 @@ test.group('client socket', () => {
     await assert.rejects(() => invalidClient.connect(), 'Unsupported socket URL protocol: ftp:')
   })
 
-  test('applies subscribe presence before the next frame in the same read', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('applies subscribe presence before the next frame in the same read', async ({ assert, cleanup }) => {
     const sockets = mockWebSockets(cleanup)
     const client = new ClientSocket()
     const connection = client.connect()
@@ -226,10 +215,7 @@ test.group('client socket', () => {
     assert.equal(room.count, 2)
   })
 
-  test('ignores late subscription replies and events after timeout', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('ignores late subscription replies and events after timeout', async ({ assert, cleanup }) => {
     const sockets = mockWebSockets(cleanup)
     const client = new ClientSocket()
     const connection = client.connect()
@@ -288,10 +274,7 @@ test.group('client socket', () => {
     try {
       await client.connect()
       const channel = client.channel('chat/general')
-      await assert.rejects(
-        () => channel.subscribe({ timeout: 10 }),
-        'Subscribe timeout for channel: chat/general'
-      )
+      await assert.rejects(() => channel.subscribe({ timeout: 10 }), 'Subscribe timeout for channel: chat/general')
 
       await channel.subscribe()
       await waitFor(() => serverEvents.length === 3)
@@ -344,9 +327,7 @@ test.group('client socket', () => {
     }
   })
 
-  test('reconnects, resubscribes, and receives events after a service restart', async ({
-    assert,
-  }) => {
+  test('reconnects, resubscribes, and receives events after a service restart', async ({ assert }) => {
     const subscribedChannels: string[] = []
     const received: unknown[] = []
     const firstHttpServer = createServer()
@@ -375,7 +356,7 @@ test.group('client socket', () => {
           new Promise<void>((resolve) => {
             socket.once('close', resolve)
             socket.close(SERVICE_RESTART_CODE, 'Socket service restarting')
-          })
+          }),
       )
       await Promise.all(restarted)
       await closeWsServer(firstWsServer)
@@ -412,10 +393,7 @@ test.group('client socket', () => {
     }
   }).timeout(10_000)
 
-  test('passes rejected automatic resubscriptions to the configured handler', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('passes rejected automatic resubscriptions to the configured handler', async ({ assert, cleanup }) => {
     const runtime = globalThis as typeof globalThis & { reportError?: (error: unknown) => void }
     const previousReportError = runtime.reportError
     const reportedErrors: unknown[] = []
@@ -547,9 +525,7 @@ test.group('client socket', () => {
     }
   })
 
-  test('allows the close policy to reconnect after a deliberate server close', async ({
-    assert,
-  }) => {
+  test('allows the close policy to reconnect after a deliberate server close', async ({ assert }) => {
     const httpServer = createServer()
     const wsServer = new WebSocketServer({ server: httpServer, path: '/socket' })
     let connections = 0
@@ -595,7 +571,7 @@ test.group('client socket', () => {
           ok: false,
           error: 'domain value',
         },
-      })
+      }),
     )
     const port = await listen(httpServer)
 
@@ -635,7 +611,7 @@ test.group('client socket', () => {
       () => ({
         ok: true,
         data: domainPayload,
-      })
+      }),
     )
     const port = await listen(httpServer)
 
@@ -666,7 +642,7 @@ test.group('client socket', () => {
       undefined,
       (message) => {
         whispers.push(message)
-      }
+      },
     )
     const port = await listen(httpServer)
 
@@ -756,7 +732,7 @@ test.group('client socket', () => {
     const snapshots: string[][] = []
     const client = new ClientSocket({ url: `http://127.0.0.1:${port}` })
     const channel = client[resolveChannel]('presence/general').here((users) =>
-      snapshots.push(users.map((user) => user.name as string))
+      snapshots.push(users.map((user) => user.name as string)),
     )
 
     try {
@@ -886,18 +862,10 @@ test.group('client socket', () => {
           broadcastChannelEvent(thirdWsServer, 'presence/general', 'chat:message', {
             text: 'callback survived',
           })
-          broadcastChannelEvent(
-            thirdWsServer,
-            'presence/general',
-            'presence:update',
-            joinedPresence
-          )
+          broadcastChannelEvent(thirdWsServer, 'presence/general', 'presence:update', joinedPresence)
           broadcastChannelEvent(thirdWsServer, 'presence/general', 'presence:update', leftPresence)
 
-          await waitFor(
-            () =>
-              messages.length === 1 && joiningUsers.includes('Bert') && leavingUsers.includes('Ada')
-          )
+          await waitFor(() => messages.length === 1 && joiningUsers.includes('Bert') && leavingUsers.includes('Ada'))
 
           assert.deepEqual(subscribedChannels, [
             'first:presence/general',

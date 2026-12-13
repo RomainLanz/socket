@@ -1,8 +1,7 @@
-import { createServer, type Server as HttpServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import diagnosticsChannel from 'node:diagnostics_channel'
+import { createServer, type Server as HttpServer } from 'node:http'
 import { test } from '@japa/runner'
-import { WebSocket } from 'ws'
 import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api'
 import { registerInstrumentations } from '@opentelemetry/instrumentation'
 import {
@@ -11,13 +10,14 @@ import {
   MeterProvider,
   PeriodicExportingMetricReader,
 } from '@opentelemetry/sdk-metrics'
+import { WebSocket } from 'ws'
 import packageJson from '../package.json' with { type: 'json' }
 import { BaseChannel } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
 import { onMessage } from '../src/decorators.js'
 import { SocketInstrumentation } from '../src/otel.js'
-import { SocketService } from './helpers/socket_service.js'
 import { getFinishedSpans, resetSpans, setupTracing } from './helpers/setup_tracing.js'
+import { SocketService } from './helpers/socket_service.js'
 
 async function listen(httpServer: HttpServer): Promise<number> {
   await new Promise<void>((resolve) => {
@@ -56,7 +56,7 @@ async function connectClient(port: number): Promise<WebSocket> {
 
 async function sendAndWaitForAck(
   client: WebSocket,
-  message: Record<string, unknown>
+  message: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const id = randomUUID()
 
@@ -141,9 +141,7 @@ test.group('socket instrumentation', (group) => {
     }
   })
 
-  test('releases active subscriptions created while their socket disconnects', async ({
-    assert,
-  }) => {
+  test('releases active subscriptions created while their socket disconnects', async ({ assert }) => {
     const joinStarted = Promise.withResolvers<void>()
     const releaseJoin = Promise.withResolvers<void>()
 
@@ -239,9 +237,7 @@ test.group('socket instrumentation', (group) => {
         event: 'chat:send',
       })
 
-      const operationSpan = getFinishedSpans().find(
-        (span) => span.name === 'socket message chat/general'
-      )
+      const operationSpan = getFinishedSpans().find((span) => span.name === 'socket message chat/general')
       assert.equal(activeSpanId, operationSpan?.spanContext().spanId)
     } finally {
       instrumentation.disable()
@@ -345,9 +341,7 @@ test.group('socket instrumentation', (group) => {
         event: 'chat:send',
       })
 
-      const messageSpan = getFinishedSpans().find(
-        (span) => span.name === 'socket message chat/general'
-      )
+      const messageSpan = getFinishedSpans().find((span) => span.name === 'socket message chat/general')
 
       assert.isDefined(messageSpan)
       assert.equal(messageSpan!.status.code, SpanStatusCode.ERROR)

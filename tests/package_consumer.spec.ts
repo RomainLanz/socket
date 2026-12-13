@@ -9,30 +9,19 @@ import sourcePackageJson from '../package.json' with { type: 'json' }
 const execFileAsync = promisify(execFile)
 
 const publicExports = Object.keys(sourcePackageJson.exports).map((subpath) =>
-  subpath === '.' ? sourcePackageJson.name : `${sourcePackageJson.name}/${subpath.slice(2)}`
+  subpath === '.' ? sourcePackageJson.name : `${sourcePackageJson.name}/${subpath.slice(2)}`,
 )
 
 async function install(directory: string, packages: string[]) {
   await execFileAsync(
     'npm',
-    [
-      'install',
-      '--ignore-scripts',
-      '--omit=optional',
-      '--no-package-lock',
-      '--no-audit',
-      '--no-fund',
-      ...packages,
-    ],
-    { cwd: directory }
+    ['install', '--ignore-scripts', '--omit=optional', '--no-package-lock', '--no-audit', '--no-fund', ...packages],
+    { cwd: directory },
   )
 }
 
 async function writeConsumer(directory: string, source: string, skipLibCheck = false) {
-  await writeFile(
-    join(directory, 'package.json'),
-    JSON.stringify({ private: true, type: 'module' })
-  )
+  await writeFile(join(directory, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
   await writeFile(join(directory, 'consumer.ts'), source)
   await writeFile(
     join(directory, 'tsconfig.json'),
@@ -46,15 +35,12 @@ async function writeConsumer(directory: string, source: string, skipLibCheck = f
         skipLibCheck,
       },
       include: ['consumer.ts'],
-    })
+    }),
   )
 }
 
 test.group('packaged consumers', () => {
-  test('resolves JavaScript and declarations through every public package export', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('resolves JavaScript and declarations through every public package export', async ({ assert, cleanup }) => {
     const staging = await mkdtemp(join(tmpdir(), 'socket-package-'))
     cleanup(() => rm(staging, { recursive: true, force: true }))
 
@@ -62,7 +48,7 @@ test.group('packaged consumers', () => {
     const { stdout } = await execFileAsync(
       'npm',
       ['pack', '--json', '--ignore-scripts', '--pack-destination', staging],
-      { cwd: process.cwd() }
+      { cwd: process.cwd() },
     )
     const [{ filename }] = JSON.parse(stdout) as Array<{ filename: string }>
     const tarball = join(staging, filename)
@@ -83,7 +69,7 @@ const contradictorySuccess: ChannelAck = { ok: true, error: 'failed' }
 const missingError: SubscribeResult = { ok: false }
 
 void [new Socket(options), success, failure, contradictorySuccess, missingError]
-`
+`,
     )
     await install(plainClient, [tarball, 'typescript@^5.9.0'])
     await execFileAsync('npx', ['tsc', '--project', 'tsconfig.json'], { cwd: plainClient })
@@ -91,14 +77,12 @@ void [new Socket(options), success, failure, contradictorySuccess, missingError]
     for (const consumer of [
       {
         name: 'react-client',
-        source:
-          "import { createSocketHooks } from '@rlanz/socket/client/react'\nvoid createSocketHooks()\n",
+        source: "import { createSocketHooks } from '@rlanz/socket/client/react'\nvoid createSocketHooks()\n",
         packages: ['typescript@^5.9.0', 'react@^19.0.0', '@types/react@^19.0.0'],
       },
       {
         name: 'vue-client',
-        source:
-          "import { createSocketComposables } from '@rlanz/socket/client/vue'\nvoid createSocketComposables()\n",
+        source: "import { createSocketComposables } from '@rlanz/socket/client/vue'\nvoid createSocketComposables()\n",
         packages: ['typescript@^5.9.0', 'vue@^3.3.0'],
       },
     ]) {
@@ -114,10 +98,7 @@ void [new Socket(options), success, failure, contradictorySuccess, missingError]
     await writeConsumer(
       completeConsumer,
       `${publicExports
-        .map(
-          (specifier) =>
-            `type Export${publicExports.indexOf(specifier)} = typeof import('${specifier}')`
-        )
+        .map((specifier) => `type Export${publicExports.indexOf(specifier)} = typeof import('${specifier}')`)
         .join('\n')}
 import type { AuthenticatedSocket } from '@rlanz/socket/types'
 // ws types ship with the package, so the connection is typed without installing @types/ws.
@@ -126,7 +107,7 @@ export function readConnection(connection: AuthenticatedSocket['raw']['connectio
   return connection.notAWebSocketMember
 }
 `,
-      true
+      true,
     )
     await install(completeConsumer, [
       tarball,
@@ -147,15 +128,12 @@ export function readConnection(connection: AuthenticatedSocket['raw']['connectio
       `${publicExports.map((specifier) => `import.meta.resolve('${specifier}')`).join('\n')}\n${publicExports
         .filter((specifier) => specifier !== '@rlanz/socket/services/main')
         .map((specifier) => `await import('${specifier}')`)
-        .join('\n')}\n`
+        .join('\n')}\n`,
     )
     await execFileAsync(process.execPath, ['consumer.js'], { cwd: completeConsumer })
 
     const packageJson = JSON.parse(
-      await readFile(
-        join(completeConsumer, 'node_modules', '@rlanz', 'socket', 'package.json'),
-        'utf8'
-      )
+      await readFile(join(completeConsumer, 'node_modules', '@rlanz', 'socket', 'package.json'), 'utf8'),
     )
     assert.equal(packageJson.packageManager, 'yarn@4.18.0')
     assert.notProperty(packageJson.peerDependencies, '@opentelemetry/core')

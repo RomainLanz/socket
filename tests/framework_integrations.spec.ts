@@ -7,14 +7,11 @@ import { Channel, type ChannelTransport } from '../src/client/channel.js'
 import { acquireChannel, acquireSocketOwnership } from '../src/client/framework.js'
 import { createSocketHooks } from '../src/client/react.js'
 import { resolveChannel, Socket } from '../src/client/socket.js'
-import type { ConnectionState, EventHandler, SubscribeResult } from '../src/client/types.js'
 import { createSocketComposables } from '../src/client/vue.js'
 import { onMessage } from '../src/decorators.js'
+import type { ConnectionState, EventHandler, SubscribeResult } from '../src/client/types.js'
 
-class ChatChannel extends BaseChannel<
-  unknown,
-  { message: { id: string; body: string }; typing: { user: string } }
-> {
+class ChatChannel extends BaseChannel<unknown, { message: { id: string; body: string }; typing: { user: string } }> {
   @onMessage('send')
   send(_socket: unknown, _payload: { body: string }): { accepted: true } {
     return { accepted: true }
@@ -28,10 +25,7 @@ class PersonPresenceChannel extends BaseChannel<unknown, { presence: { online: b
   }
 }
 
-class LobbyChannel extends BaseChannel<
-  unknown,
-  { joined: { user: string }; left: { reason: string } }
-> {}
+class LobbyChannel extends BaseChannel<unknown, { joined: { user: string }; left: { reason: string } }> {}
 
 interface AppSocket {
   readonly channels: {
@@ -70,7 +64,7 @@ function assertFrameworkTypes() {
     { room: 'general' },
     'message',
     // @ts-expect-error server event payload is inferred from AppSocket
-    (message: { missing: true }) => message
+    (message: { missing: true }) => message,
   )
 
   const vueChannel = vue.useChannel('chat/:room', () => ({ room: 'general' }))
@@ -82,29 +76,21 @@ function assertFrameworkTypes() {
   const personParameters = computed(() => ({ personType: 'official', personId: '123' }))
   const personChannel = vue.useChannel('admin/people/:personType/:personId', personParameters)
   personChannel.value?.send('ping', { at: Date.now() })
-  vue.useChannelEvent(
-    'admin/people/:personType/:personId',
-    personParameters,
-    'presence',
-    (presence) => presence.online
-  )
-  const reactPersonChannel = react.useChannel(
-    'admin/people/:personType/:personId',
-    personParameters.value
-  )
+  vue.useChannelEvent('admin/people/:personType/:personId', personParameters, 'presence', (presence) => presence.online)
+  const reactPersonChannel = react.useChannel('admin/people/:personType/:personId', personParameters.value)
   reactPersonChannel?.send('ping', { at: Date.now() })
   react.useChannelEvent(
     'admin/people/:personType/:personId',
     personParameters.value,
     'presence',
-    (presence) => presence.online
+    (presence) => presence.online,
   )
   vue.useChannelEvent(
     'admin/people/:personType/:personId',
     personParameters,
     'presence',
     // @ts-expect-error server event payload remains inferred for reactive parameters
-    (presence: { missing: true }) => presence
+    (presence: { missing: true }) => presence,
   )
   // @ts-expect-error all required parameters must be provided
   vue.useChannel('admin/people/:personType/:personId', { personType: 'official' })
@@ -126,9 +112,7 @@ function assertFrameworkTypes() {
   vue.useChannelEvent('lobby', 'left', (left) => left.user)
 }
 
-function assertFrameworkPatternUnions(
-  pattern: 'chat/:room' | 'admin/people/:personType/:personId'
-) {
+function assertFrameworkPatternUnions(pattern: 'chat/:room' | 'admin/people/:personType/:personId') {
   // @ts-expect-error React parameters must stay correlated with the selected dynamic pattern
   react.useChannel(pattern, { room: 'general' })
   // @ts-expect-error Vue parameters must stay correlated with the selected dynamic pattern
@@ -148,7 +132,7 @@ class FakeChannel {
 
   constructor(
     readonly name: string,
-    private isConnected: () => boolean
+    private isConnected: () => boolean,
   ) {}
 
   async subscribe(): Promise<this> {
@@ -358,10 +342,7 @@ class BrowserWebSocket {
   send(raw: string): void {
     const message = JSON.parse(raw) as { id: string; type: string }
     this.requests.push(message.type)
-    if (
-      message.type === 'subscribe' ||
-      (message.type === 'unsubscribe' && this.autoReplyUnsubscribe)
-    ) {
+    if (message.type === 'subscribe' || (message.type === 'unsubscribe' && this.autoReplyUnsubscribe)) {
       queueMicrotask(() => {
         this.#emit('message', {
           data: JSON.stringify({ id: message.id, type: 'ack', ok: true }),
@@ -444,28 +425,22 @@ function mountVue(socket: Socket<AppSocket>, setup: () => void): { unmount: () =
         vue.provideSocket(socket)
         return () => h(Child)
       },
-    })
+    }),
   )
   app.mount({})
   return { unmount: () => app.unmount() }
 }
 
 test.group('framework channel lifecycle', () => {
-  test('shares subscriptions and listeners until the final lease is released', async ({
-    assert,
-  }) => {
+  test('shares subscriptions and listeners until the final lease is released', async ({ assert }) => {
     const fake = new FakeSocket()
     const first = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
     const second = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
     const channel = fake.channel('chat/general')
     const messages: string[] = []
 
-    first.lease.listen('message', (message: { body: string }) =>
-      messages.push(`first:${message.body}`)
-    )
-    second.lease.listen('message', (message: { body: string }) =>
-      messages.push(`second:${message.body}`)
-    )
+    first.lease.listen('message', (message: { body: string }) => messages.push(`first:${message.body}`))
+    second.lease.listen('message', (message: { body: string }) => messages.push(`second:${message.body}`))
     await flushTransitions()
 
     assert.equal(channel.subscribeCalls, 1)
@@ -717,16 +692,13 @@ test.group('framework channel lifecycle', () => {
     await flushTransitions()
     assert.deepEqual(
       browserSockets.flatMap((browser) => browser.requests),
-      ['subscribe', 'subscribe', 'unsubscribe']
+      ['subscribe', 'subscribe', 'unsubscribe'],
     )
     assert.isFalse(channel.subscribed)
     socket.disconnect()
   })
 
-  test('keeps a reacquired framework listener across disconnect during unsubscribe', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('keeps a reacquired framework listener across disconnect during unsubscribe', async ({ assert, cleanup }) => {
     const runtime = globalThis as unknown as { WebSocket: unknown }
     const OriginalWebSocket = runtime.WebSocket
     const browserSockets: BrowserWebSocket[] = []
@@ -816,10 +788,7 @@ test.group('framework channel lifecycle', () => {
     socket.disconnect()
   })
 
-  test('keeps a directly reacquired channel cached while leave is pending', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('keeps a directly reacquired channel cached while leave is pending', async ({ assert, cleanup }) => {
     const runtime = globalThis as unknown as { WebSocket: unknown }
     const OriginalWebSocket = runtime.WebSocket
     const browserSockets: BrowserWebSocket[] = []
@@ -861,10 +830,7 @@ test.group('framework channel lifecycle', () => {
     socket.disconnect()
   })
 
-  test('React publishes only the channel acquired after a pending leave settles', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('React publishes only the channel acquired after a pending leave settles', async ({ assert, cleanup }) => {
     const runtime = globalThis as unknown as {
       WebSocket: unknown
       IS_REACT_ACT_ENVIRONMENT?: boolean
@@ -914,13 +880,8 @@ test.group('framework channel lifecycle', () => {
       createElement(
         StrictMode,
         null,
-        createElement(
-          react.SocketProvider,
-          { socket },
-          createElement(Probe),
-          createElement(SettleLeave)
-        )
-      )
+        createElement(react.SocketProvider, { socket }, createElement(Probe), createElement(SettleLeave)),
+      ),
     )
     Scheduler.unstable_flushUntilNextPaint()
     await leaving
@@ -991,10 +952,7 @@ test.group('framework channel lifecycle', () => {
     socket.disconnect()
   })
 
-  test('Vue keeps whisper and here() callbacks of a leased channel across disconnect', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('Vue keeps whisper and here() callbacks of a leased channel across disconnect', async ({ assert, cleanup }) => {
     const { browserSockets, restore } = installBrowserWebSocket()
     cleanup(restore)
 
@@ -1012,7 +970,7 @@ test.group('framework channel lifecycle', () => {
           current?.listenForWhisper('typing', () => received.whispers++)
           current?.here(() => received.here++)
         },
-        { immediate: true }
+        { immediate: true },
       )
     })
     await flushTransitions()
@@ -1065,12 +1023,7 @@ test.group('framework channel lifecycle', () => {
     }
 
     const render = (legacy: boolean) =>
-      createElement(
-        react.SocketProvider,
-        { socket },
-        createElement(Feed),
-        legacy ? createElement(Legacy) : null
-      )
+      createElement(react.SocketProvider, { socket }, createElement(Feed), legacy ? createElement(Legacy) : null)
     const counts: number[] = []
     const deliver = () => {
       const before = received.legacy

@@ -1,9 +1,9 @@
-import type { WebSocket } from 'ws'
-import type { MiddlewareAsClass } from '@adonisjs/core/types/http'
-import type { HttpContext } from '@adonisjs/core/http'
+import type { Duration } from './duration.js'
 import type { PresenceData as ChannelPresenceData } from './presence_manager.js'
 import type { SocketTransportConfig } from './socket_bus.js'
-import type { Duration } from './duration.js'
+import type { HttpContext } from '@adonisjs/core/http'
+import type { MiddlewareAsClass } from '@adonisjs/core/types/http'
+import type { WebSocket } from 'ws'
 
 export type { ChannelMessage, ChannelAck, ChannelServerEventsOf } from './shared_types.js'
 export type { Duration } from './duration.js'
@@ -61,7 +61,7 @@ export interface SocketUpgradeContext {
 export type SocketAuthenticationResult<User = unknown> = User | false | null
 
 export type SocketAuthenticationHandler<User = unknown> = (
-  ctx: SocketUpgradeContext
+  ctx: SocketUpgradeContext,
 ) => SocketAuthenticationResult<User> | Promise<SocketAuthenticationResult<User>>
 
 export type SocketOriginValues = boolean | string | string[]
@@ -71,9 +71,7 @@ export type SocketOriginResolver = (origin: string, httpContext: HttpContext) =>
 /**
  * AdonisJS HTTP middleware executed for the WebSocket upgrade request.
  */
-export type SocketHttpMiddleware =
-  | (() => Promise<{ default: MiddlewareAsClass }>)
-  | MiddlewareAsClass
+export type SocketHttpMiddleware = (() => Promise<{ default: MiddlewareAsClass }>) | MiddlewareAsClass
 
 /**
  * Result of matching a channel.
@@ -122,10 +120,7 @@ export interface MiddlewareContext<User = unknown> {
 /**
  * Middleware function.
  */
-export type MiddlewareFn<User = unknown> = (
-  ctx: MiddlewareContext<User>,
-  next: () => Promise<void>
-) => Promise<void>
+export type MiddlewareFn<User = unknown> = (ctx: MiddlewareContext<User>, next: () => Promise<void>) => Promise<void>
 
 /**
  * Middleware class.
@@ -145,10 +140,7 @@ export interface MiddlewareConstructor<User = unknown> {
 /**
  * Middleware, either a function, an instance, or a container-resolved class.
  */
-export type Middleware<User = unknown> =
-  | MiddlewareFn<User>
-  | MiddlewareClass<User>
-  | MiddlewareConstructor<User>
+export type Middleware<User = unknown> = MiddlewareFn<User> | MiddlewareClass<User> | MiddlewareConstructor<User>
 
 /**
  * Package configuration.

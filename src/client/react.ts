@@ -8,9 +8,6 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import type { Channel } from './channel.js'
-import { buildChannelName, type Socket } from './socket.js'
-import type { ConnectionState, EventHandler } from './types.js'
 import {
   acquireChannel,
   acquireSocketOwnership,
@@ -25,6 +22,9 @@ import {
   type FrameworkParameterizedChannelPattern,
   type FrameworkStaticChannelPattern,
 } from './framework.js'
+import { buildChannelName, type Socket } from './socket.js'
+import type { Channel } from './channel.js'
+import type { ConnectionState, EventHandler } from './types.js'
 
 export interface SocketProviderProps<Registry> {
   socket: Socket<Registry>
@@ -56,7 +56,7 @@ export function createSocketHooks<Registry = never>() {
     return useSyncExternalStore(
       (notify) => socket.onStateChange(notify),
       () => socket.state,
-      () => 'disconnected'
+      () => 'disconnected',
     )
   }
 
@@ -97,7 +97,7 @@ export function createSocketHooks<Registry = never>() {
   >(
     pattern: Pattern | null,
     event: Event,
-    handler: EventHandler<FrameworkChannelEventPayload<Registry, Pattern, Event>>
+    handler: EventHandler<FrameworkChannelEventPayload<Registry, Pattern, Event>>,
   ): void
   function useChannelEvent<
     const Pattern extends FrameworkParameterizedChannelPattern<Registry>,
@@ -106,18 +106,11 @@ export function createSocketHooks<Registry = never>() {
     pattern: Pattern | null,
     parameters: FrameworkChannelParameters<Registry, Pattern>,
     event: Event,
-    handler: EventHandler<FrameworkChannelEventPayload<Registry, Pattern, Event>>
+    handler: EventHandler<FrameworkChannelEventPayload<Registry, Pattern, Event>>,
   ): void
-  function useChannelEvent(
-    pattern: FrameworkChannelPattern<Registry> | null,
-    ...args: unknown[]
-  ): void {
+  function useChannelEvent(pattern: FrameworkChannelPattern<Registry> | null, ...args: unknown[]): void {
     const socket = useSocket()
-    const {
-      parameterInput: parameters,
-      event,
-      handler,
-    } = resolveChannelEventArgs<object, string, unknown>(args)
+    const { parameterInput: parameters, event, handler } = resolveChannelEventArgs<object, string, unknown>(args)
     const name = pattern === null ? null : buildChannelName(pattern, parameters)
     const handlerRef = useRef(handler)
     handlerRef.current = handler

@@ -10,10 +10,7 @@ export default class DeclarationChannel extends BaseChannel<unknown, ServerEvent
   static pattern = 'chat/:roomId'
 
   @onMessage('chat:send')
-  async sendMessage(
-    _socket: AuthenticatedSocket,
-    data: { body: string }
-  ): Promise<{ accepted: boolean }> {
+  async sendMessage(_socket: AuthenticatedSocket, data: { body: string }): Promise<{ accepted: boolean }> {
     return { accepted: data.body.length > 0 }
   }
 }

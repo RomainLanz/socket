@@ -1,6 +1,6 @@
-import { test } from '@japa/runner'
 import { Bus } from '@boringnode/bus'
 import { memory } from '@boringnode/bus/transports/memory'
+import { test } from '@japa/runner'
 import { PRESENCE_DATA_KEY } from '../src/presence_manager.js'
 import { SocketBus } from '../src/socket_bus.js'
 import { DEFAULT_RETRY_QUEUE_MAX_SIZE } from '../src/socket_bus.js'
@@ -49,9 +49,9 @@ test.group('SocketBus', () => {
       () =>
         new SocketBus(
           { driver, retryQueue: { maxSize: 0 } },
-          { channel() {}, broadcast() {}, presenceSockets: () => [] }
+          { channel() {}, broadcast() {}, presenceSockets: () => [] },
         ),
-      'transport.retryQueue.maxSize must be a positive integer or null'
+      'transport.retryQueue.maxSize must be a positive integer or null',
     )
     // A transport created before the throw would hold its connections open.
     assert.equal(transports, 0)
@@ -89,7 +89,7 @@ test.group('SocketBus', () => {
       }
       const bus = new SocketBus(
         { driver: driver as any, retryQueue },
-        { channel() {}, broadcast() {}, presenceSockets: () => [] }
+        { channel() {}, broadcast() {}, presenceSockets: () => [] },
       )
 
       for (let index = 0; index <= DEFAULT_RETRY_QUEUE_MAX_SIZE; index++) {
@@ -102,10 +102,7 @@ test.group('SocketBus', () => {
 
       assert.lengthOf(delivered, DEFAULT_RETRY_QUEUE_MAX_SIZE)
       assert.equal((delivered[0] as any).event, 'event:1')
-      assert.equal(
-        (delivered[DEFAULT_RETRY_QUEUE_MAX_SIZE - 1] as any).event,
-        `event:${DEFAULT_RETRY_QUEUE_MAX_SIZE}`
-      )
+      assert.equal((delivered[DEFAULT_RETRY_QUEUE_MAX_SIZE - 1] as any).event, `event:${DEFAULT_RETRY_QUEUE_MAX_SIZE}`)
 
       await bus.close()
     })
@@ -137,7 +134,7 @@ test.group('SocketBus', () => {
     }
     const bus = new SocketBus(
       { driver: driver as any, retryQueue: { maxSize: 2 } },
-      { channel() {}, broadcast() {}, presenceSockets: () => [] }
+      { channel() {}, broadcast() {}, presenceSockets: () => [] },
     )
 
     bus.publishBroadcast('first', null)
@@ -150,7 +147,7 @@ test.group('SocketBus', () => {
 
     assert.deepEqual(
       delivered.map((message) => (message as any).event),
-      ['second', 'third']
+      ['second', 'third'],
     )
 
     await bus.close()
@@ -160,7 +157,7 @@ test.group('SocketBus', () => {
     const { state, driver } = makeFlakyTransport()
     const bus = new SocketBus(
       { driver, retryQueue: { maxSize: 2 } },
-      { channel() {}, broadcast() {}, presenceSockets: () => [] }
+      { channel() {}, broadcast() {}, presenceSockets: () => [] },
     )
 
     bus.publishBroadcast('first', null)
@@ -173,15 +170,13 @@ test.group('SocketBus', () => {
 
     assert.deepEqual(
       state.delivered.map((message) => (message as any).event),
-      ['first', 'second']
+      ['first', 'second'],
     )
 
     await bus.close()
   })
 
-  test(
-    'drains failed publications when the transport reconnects, not on a timer, with retryInterval {case}'
-  )
+  test('drains failed publications when the transport reconnects, not on a timer, with retryInterval {case}')
     .with([
       { case: 'unset', retryInterval: undefined },
       { case: 'false', retryInterval: false as const },
@@ -193,7 +188,7 @@ test.group('SocketBus', () => {
       const { state, driver } = makeFlakyTransport()
       const bus = new SocketBus(
         { driver, retryQueue: { retryInterval } },
-        { channel() {}, broadcast() {}, presenceSockets: () => [] }
+        { channel() {}, broadcast() {}, presenceSockets: () => [] },
       )
       cleanup(() => bus.close())
 
@@ -208,17 +203,14 @@ test.group('SocketBus', () => {
       await state.reconnect?.()
       assert.deepEqual(
         state.delivered.map((message) => (message as any).event),
-        ['queued']
+        ['queued'],
       )
     })
     .timeout(5000)
 
   test('accepts nested serializable payloads and repeated references', async () => {
     const shared = { enabled: true }
-    const bus = new SocketBus(
-      { driver: memory() },
-      { channel() {}, broadcast() {}, presenceSockets: () => [] }
-    )
+    const bus = new SocketBus({ driver: memory() }, { channel() {}, broadcast() {}, presenceSockets: () => [] })
 
     bus.publishBroadcast('valid', { values: [null, 'value', 42, false, shared], shared })
     await bus.close()
@@ -236,7 +228,7 @@ test.group('SocketBus', () => {
         },
         broadcast() {},
         presenceSockets: () => [],
-      }
+      },
     )
     const publisher = new Bus(driver())
     cleanup(async () => {
@@ -258,10 +250,7 @@ test.group('SocketBus', () => {
     assert.equal(received, 0)
   })
 
-  test('ignores malformed presence responses without leaving requests pending', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('ignores malformed presence responses without leaving requests pending', async ({ assert, cleanup }) => {
     const channel = `socket-bus-malformed-presence-${crypto.randomUUID()}`
     const driver = memory()
     const responder = new SocketBus(
@@ -270,11 +259,11 @@ test.group('SocketBus', () => {
         channel() {},
         broadcast() {},
         presenceSockets: () => new Array(1),
-      }
+      },
     )
     const requester = new SocketBus(
       { driver, channel, presenceTimeout: 10 },
-      { channel() {}, broadcast() {}, presenceSockets: () => [] }
+      { channel() {}, broadcast() {}, presenceSockets: () => [] },
     )
     cleanup(async () => {
       await Promise.all([responder.close(), requester.close()])
@@ -307,11 +296,11 @@ test.group('SocketBus', () => {
             },
           },
         ],
-      }
+      },
     )
     const requester = new SocketBus(
       { driver, channel, presenceTimeout: 20 },
-      { channel() {}, broadcast() {}, presenceSockets: () => [] }
+      { channel() {}, broadcast() {}, presenceSockets: () => [] },
     )
     cleanup(async () => {
       await Promise.all([responder.close(), requester.close()])

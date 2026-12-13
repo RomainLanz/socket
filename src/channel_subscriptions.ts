@@ -1,15 +1,12 @@
-import type { Logger } from '@adonisjs/logger'
 import { SocketResponseError } from './base_channel.js'
+import { ChannelSubscriptionStorage, type StoredChannelSubscription } from './channel_subscription_storage.js'
+import { PendingWork } from './pending_work.js'
 import type { BaseChannel } from './base_channel.js'
-import {
-  ChannelSubscriptionStorage,
-  type StoredChannelSubscription,
-} from './channel_subscription_storage.js'
 import type { ChannelRouter } from './channel_router.js'
 import type { PresenceData, PresenceManager, PresenceUser } from './presence_manager.js'
-import { PendingWork } from './pending_work.js'
 import type { SocketService } from './socket_service.js'
 import type { AuthenticatedSocket, ChannelAck, ChannelMessage } from './types.js'
+import type { Logger } from '@adonisjs/logger'
 
 interface AuthorizedChannel<User> {
   instance: BaseChannel<User>
@@ -84,24 +81,18 @@ export class ChannelSubscriptions<User = unknown> {
     private channelRouter: ChannelRouter,
     private logger: Logger,
     private presenceManager?: PresenceManager,
-    private limits?: ChannelSubscriptionLimits
+    private limits?: ChannelSubscriptionLimits,
   ) {}
 
   setPresenceManager(presenceManager: PresenceManager): void {
     this.presenceManager = presenceManager
   }
 
-  async subscribe(
-    socket: AuthenticatedSocket<User>,
-    channelName: string
-  ): Promise<ChannelSubscribeResult> {
+  async subscribe(socket: AuthenticatedSocket<User>, channelName: string): Promise<ChannelSubscribeResult> {
     return this.#subscribe(socket, channelName)
   }
 
-  async #subscribe(
-    socket: AuthenticatedSocket<User>,
-    channelName: string
-  ): Promise<ChannelSubscribeResult> {
+  async #subscribe(socket: AuthenticatedSocket<User>, channelName: string): Promise<ChannelSubscribeResult> {
     const existing = await this.#refreshExistingSubscription(socket, channelName)
     if (existing) {
       return existing
@@ -114,10 +105,7 @@ export class ChannelSubscriptions<User = unknown> {
       }
     }
 
-    if (
-      this.limits &&
-      this.#storage.channelNamesFor(socket.id).length >= this.limits.maxSubscriptionsPerSocket
-    ) {
+    if (this.limits && this.#storage.channelNamesFor(socket.id).length >= this.limits.maxSubscriptionsPerSocket) {
       return {
         ack: { ok: false, error: 'Socket subscription limit exceeded' },
         created: false,
@@ -143,7 +131,7 @@ export class ChannelSubscriptions<User = unknown> {
   async #completeSubscription(
     socket: AuthenticatedSocket<User>,
     channelName: string,
-    result: AuthorizedChannel<User>
+    result: AuthorizedChannel<User>,
   ): Promise<ChannelSubscribeResult> {
     if (this.#closedSockets.has(socket)) {
       return { ack: { ok: false, error: SOCKET_CLOSED_ERROR }, created: false }
@@ -158,12 +146,7 @@ export class ChannelSubscriptions<User = unknown> {
     }
     const attempts = this.#attempts.get(socket.id) ?? new Map()
     this.#attempts.set(socket.id, attempts.set(channelName, attempt))
-    result.instance.$setContext(
-      this.socketService,
-      channelName,
-      result.params,
-      this.presenceManager
-    )
+    result.instance.$setContext(this.socketService, channelName, result.params, this.presenceManager)
 
     let presenceData: Record<string, unknown> | PresenceData | null = result.presenceData
     let presenceSnapshot: PresenceData | null = null
@@ -230,10 +213,7 @@ export class ChannelSubscriptions<User = unknown> {
       await this.#detach(attempt)
 
       if (serializationError) {
-        this.#warn(
-          `failed to serialize subscription response for channel "${channelName}": %s`,
-          serializationError
-        )
+        this.#warn(`failed to serialize subscription response for channel "${channelName}": %s`, serializationError)
       } else if (!(error instanceof SocketResponseError)) {
         this.#warn(`failed to join channel "${channelName}": %s`, error)
       }
@@ -310,7 +290,7 @@ export class ChannelSubscriptions<User = unknown> {
     }
 
     attempt.cleanup = new Promise<void>((resolve) => setImmediate(resolve)).then(() =>
-      this.#cleanupAfterLeave(attempt, lastLocalUser, duringJoin)
+      this.#cleanupAfterLeave(attempt, lastLocalUser, duringJoin),
     )
     this.#leaveHooks.track(attempt.cleanup)
     return attempt.cleanup
@@ -326,7 +306,7 @@ export class ChannelSubscriptions<User = unknown> {
   async #cleanupAfterLeave(
     attempt: SubscriptionAttempt<User>,
     lastLocalUser: PresenceUser | undefined,
-    duringJoin: boolean
+    duringJoin: boolean,
   ): Promise<void> {
     const { socket, subscription } = attempt
     const { channelName } = subscription
@@ -362,10 +342,7 @@ export class ChannelSubscriptions<User = unknown> {
     }
   }
 
-  async handleMessage(
-    socket: AuthenticatedSocket<User>,
-    payload: ChannelMessage
-  ): Promise<ChannelAck> {
+  async handleMessage(socket: AuthenticatedSocket<User>, payload: ChannelMessage): Promise<ChannelAck> {
     const subscription = this.#storage.get(socket.id, payload.channel)
 
     if (!subscription) {
@@ -378,10 +355,7 @@ export class ChannelSubscriptions<User = unknown> {
       try {
         JSON.stringify(result)
       } catch (error) {
-        this.#warn(
-          `failed to serialize handler response for channel "${payload.channel}": %s`,
-          error
-        )
+        this.#warn(`failed to serialize handler response for channel "${payload.channel}": %s`, error)
         return { ok: false, error: 'Handler response is not serializable' }
       }
 
@@ -403,10 +377,7 @@ export class ChannelSubscriptions<User = unknown> {
       return { ok: false, error: 'Not subscribed' }
     }
 
-    this.socketService
-      .to(payload.channel)
-      .except(socket.id)
-      .emit(`client:${payload.event}`, payload.data)
+    this.socketService.to(payload.channel).except(socket.id).emit(`client:${payload.event}`, payload.data)
 
     return { ok: true }
   }
@@ -438,14 +409,12 @@ export class ChannelSubscriptions<User = unknown> {
   }
 
   #usesPresence(instance: BaseChannel<any, any>): boolean {
-    return Boolean(
-      (instance.constructor as typeof BaseChannel).options?.presence && this.presenceManager
-    )
+    return Boolean((instance.constructor as typeof BaseChannel).options?.presence && this.presenceManager)
   }
 
   async #refreshExistingSubscription(
     socket: AuthenticatedSocket<User>,
-    channelName: string
+    channelName: string,
   ): Promise<ChannelSubscribeResult | null> {
     if (!this.#storage.has(socket.id, channelName)) {
       return null
@@ -466,10 +435,7 @@ export class ChannelSubscriptions<User = unknown> {
     try {
       JSON.stringify(presenceData)
     } catch (error) {
-      this.#warn(
-        `failed to serialize subscription response for channel "${channelName}": %s`,
-        error
-      )
+      this.#warn(`failed to serialize subscription response for channel "${channelName}": %s`, error)
       return {
         ack: { ok: false, error: 'Subscription response is not serializable' },
         created: false,
@@ -485,10 +451,7 @@ export class ChannelSubscriptions<User = unknown> {
     }
   }
 
-  async #getPresenceData(
-    socket: AuthenticatedSocket<User>,
-    channelName: string
-  ): Promise<PresenceData | undefined> {
+  async #getPresenceData(socket: AuthenticatedSocket<User>, channelName: string): Promise<PresenceData | undefined> {
     if (!this.presenceManager?.hasLocal(channelName, socket.id)) {
       return undefined
     }

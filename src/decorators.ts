@@ -35,7 +35,7 @@ export function onMessage<EventName extends string>(event: EventName): MethodDec
  * Child classes override parent handlers when the event name is the same.
  */
 export function getDecoratedChannelHandlers<User = unknown>(
-  instance: object
+  instance: object,
 ): Record<string, DecoratedChannelHandler<User>> {
   const constructors: object[] = []
 

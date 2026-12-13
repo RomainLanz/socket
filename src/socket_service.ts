@@ -1,9 +1,37 @@
 import { randomUUID } from 'node:crypto'
-import type { Server as HttpServer } from 'node:http'
-import type { Logger } from '@adonisjs/logger'
 import Emittery from 'emittery'
 import { WebSocket, WebSocketServer } from 'ws'
-import type { RawData } from 'ws'
+import { SocketResponseError } from './base_channel.js'
+import { ChannelSubscriptions, type ChannelSubscriptionLimits } from './channel_subscriptions.js'
+import { parseDuration, type Duration } from './duration.js'
+import { SocketFake } from './fake_socket.js'
+import { MessageQueue } from './message_queue.js'
+import { PendingWork } from './pending_work.js'
+import { PresenceSocketFrame, type SerializablePresenceSocket } from './presence_socket_frame.js'
+import { Message, type TransportMessage } from './protocol/message.js'
+import { Reply } from './protocol/reply.js'
+import {
+  SERVER_DISCONNECT_CODE,
+  SERVER_GOING_AWAY_CODE,
+  SERVER_GOING_AWAY_REASON,
+  SERVICE_RESTART_CODE,
+  type ChannelMessage,
+  type ServerProtocolMessage,
+} from './shared_types.js'
+import { SocketBus } from './socket_bus.js'
+import { SocketUpgrader, type AcceptedUpgrade, type SocketUpgradeHandler } from './socket_upgrader.js'
+import {
+  broadcastChannel,
+  channelMessageChannel,
+  connectChannel,
+  disconnectChannel,
+  subscribeChannel,
+  unsubscribeChannel,
+} from './tracing_channels.js'
+import type { SocketEmission, SocketEmissionSink } from './broadcasting.js'
+import type { ChannelRouter } from './channel_router.js'
+import type { PresenceManager } from './presence_manager.js'
+import type { SocketUpgradeContextRunner } from './socket_upgrader.js'
 import type {
   AuthenticatedSocket,
   SocketConfig,
@@ -13,47 +41,15 @@ import type {
   SocketHealthSnapshot,
   SocketServiceStatus,
 } from './types.js'
-import type { SocketUpgradeContextRunner } from './socket_upgrader.js'
-import {
-  SERVER_DISCONNECT_CODE,
-  SERVER_GOING_AWAY_CODE,
-  SERVER_GOING_AWAY_REASON,
-  SERVICE_RESTART_CODE,
-  type ChannelMessage,
-  type ServerProtocolMessage,
-} from './shared_types.js'
-import type { ChannelRouter } from './channel_router.js'
-import type { PresenceManager } from './presence_manager.js'
-import { ChannelSubscriptions, type ChannelSubscriptionLimits } from './channel_subscriptions.js'
-import { Message, type TransportMessage } from './protocol/message.js'
-import { MessageQueue } from './message_queue.js'
-import { Reply } from './protocol/reply.js'
-import type { SocketEmission, SocketEmissionSink } from './broadcasting.js'
-import { SocketFake } from './fake_socket.js'
-import { SocketBus } from './socket_bus.js'
-import { PresenceSocketFrame, type SerializablePresenceSocket } from './presence_socket_frame.js'
-import {
-  SocketUpgrader,
-  type AcceptedUpgrade,
-  type SocketUpgradeHandler,
-} from './socket_upgrader.js'
-import { parseDuration, type Duration } from './duration.js'
-import { SocketResponseError } from './base_channel.js'
-import { PendingWork } from './pending_work.js'
-import {
-  broadcastChannel,
-  channelMessageChannel,
-  connectChannel,
-  disconnectChannel,
-  subscribeChannel,
-  unsubscribeChannel,
-} from './tracing_channels.js'
 import type {
   SocketBroadcastMessage,
   SocketChannelMessage,
   SocketSubscribeMessage,
   SocketUnsubscribeMessage,
 } from './types/tracing_channels.js'
+import type { Logger } from '@adonisjs/logger'
+import type { Server as HttpServer } from 'node:http'
+import type { RawData } from 'ws'
 
 const DEFAULT_PING_INTERVAL = 25_000
 const DEFAULT_PING_TIMEOUT = 5_000
@@ -95,7 +91,7 @@ interface SocketMessageRate {
 
 async function settleBeforeDeadline<Result>(
   promise: Promise<Result>,
-  deadline: number
+  deadline: number,
 ): Promise<PromiseSettledResult<Result> | null> {
   const remaining = deadline - Date.now()
   if (remaining <= 0) {
@@ -108,7 +104,7 @@ async function settleBeforeDeadline<Result>(
     return await Promise.race([
       promise.then(
         (value): PromiseFulfilledResult<Result> => ({ status: 'fulfilled', value }),
-        (reason): PromiseRejectedResult => ({ status: 'rejected', reason })
+        (reason): PromiseRejectedResult => ({ status: 'rejected', reason }),
       ),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), remaining)
@@ -136,7 +132,7 @@ function parsePositiveInteger(name: string, value: number | undefined, fallback:
 }
 
 function resolveHeartbeatConfig(
-  config: { pingInterval?: Duration; pingTimeout?: Duration } | undefined
+  config: { pingInterval?: Duration; pingTimeout?: Duration } | undefined,
 ): { interval: number; timeout: number } | null {
   const pingInterval = parseDuration('websocket.pingInterval', config?.pingInterval)
   const pingTimeout = parseDuration('websocket.pingTimeout', config?.pingTimeout)
@@ -161,39 +157,34 @@ function resolveInboundMessageConfig(
         maxSubscriptionsPerSocket?: number
         maxChannelNameLength?: number
       }
-    | undefined
+    | undefined,
 ): InboundMessageConfig {
   const messageRateInterval =
-    parseDuration('websocket.messageRateInterval', config?.messageRateInterval) ??
-    DEFAULT_MESSAGE_RATE_INTERVAL
+    parseDuration('websocket.messageRateInterval', config?.messageRateInterval) ?? DEFAULT_MESSAGE_RATE_INTERVAL
 
   return {
-    maxPayload: parsePositiveInteger(
-      'websocket.maxPayload',
-      config?.maxPayload,
-      DEFAULT_MAX_PAYLOAD
-    ),
+    maxPayload: parsePositiveInteger('websocket.maxPayload', config?.maxPayload, DEFAULT_MAX_PAYLOAD),
     maxQueuedMessages: parsePositiveInteger(
       'websocket.maxQueuedMessages',
       config?.maxQueuedMessages,
-      DEFAULT_MAX_QUEUED_MESSAGES
+      DEFAULT_MAX_QUEUED_MESSAGES,
     ),
     maxMessagesPerInterval: parsePositiveInteger(
       'websocket.maxMessagesPerInterval',
       config?.maxMessagesPerInterval,
-      DEFAULT_MAX_MESSAGES_PER_INTERVAL
+      DEFAULT_MAX_MESSAGES_PER_INTERVAL,
     ),
     messageRateInterval,
     subscriptionLimits: {
       maxSubscriptionsPerSocket: parsePositiveInteger(
         'websocket.maxSubscriptionsPerSocket',
         config?.maxSubscriptionsPerSocket,
-        DEFAULT_MAX_SUBSCRIPTIONS_PER_SOCKET
+        DEFAULT_MAX_SUBSCRIPTIONS_PER_SOCKET,
       ),
       maxChannelNameLength: parsePositiveInteger(
         'websocket.maxChannelNameLength',
         config?.maxChannelNameLength,
-        DEFAULT_MAX_CHANNEL_NAME_LENGTH
+        DEFAULT_MAX_CHANNEL_NAME_LENGTH,
       ),
     },
   }
@@ -205,18 +196,18 @@ function resolveOutboundMessageConfig(
         maxBufferedAmount?: number
         maxOutboundPayload?: number
       }
-    | undefined
+    | undefined,
 ): OutboundMessageConfig {
   return {
     maxBufferedAmount: parsePositiveInteger(
       'websocket.maxBufferedAmount',
       config?.maxBufferedAmount,
-      DEFAULT_MAX_BUFFERED_AMOUNT
+      DEFAULT_MAX_BUFFERED_AMOUNT,
     ),
     maxOutboundPayload: parsePositiveInteger(
       'websocket.maxOutboundPayload',
       config?.maxOutboundPayload,
-      DEFAULT_MAX_OUTBOUND_PAYLOAD
+      DEFAULT_MAX_OUTBOUND_PAYLOAD,
     ),
   }
 }
@@ -390,7 +381,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     config: SocketConfig<User>,
     channelRouter: ChannelRouter,
     logger: Logger,
-    runWithHttpContext: SocketUpgradeContextRunner
+    runWithHttpContext: SocketUpgradeContextRunner,
   ): Promise<void> {
     if (this.#lifecycle.status === 'ready') return Promise.resolve()
     if (this.#lifecycle.status === 'starting') return this.#lifecycle.operation.promise
@@ -412,7 +403,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
     void this.#boot(httpServer, config, channelRouter, logger, runWithHttpContext, operation).then(
       deferred.resolve,
-      deferred.reject
+      deferred.reject,
     )
     return operation.promise
   }
@@ -423,7 +414,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     channelRouter: ChannelRouter,
     logger: Logger,
     runWithHttpContext: SocketUpgradeContextRunner,
-    operation: SocketServiceBootOperation<User>
+    operation: SocketServiceBootOperation<User>,
   ): Promise<void> {
     try {
       const websocketConfig = config.websocket
@@ -431,31 +422,26 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       const inboundMessageConfig = resolveInboundMessageConfig(websocketConfig)
       this.#outboundMessageConfig = resolveOutboundMessageConfig(websocketConfig)
       this.#shutdownTimeout =
-        parseDuration('websocket.shutdownTimeout', websocketConfig?.shutdownTimeout) ??
-        DEFAULT_SHUTDOWN_TIMEOUT
+        parseDuration('websocket.shutdownTimeout', websocketConfig?.shutdownTimeout) ?? DEFAULT_SHUTDOWN_TIMEOUT
 
       operation.channelSubscriptions = new ChannelSubscriptions(
         this,
         channelRouter,
         logger,
         this.#presenceManager ?? undefined,
-        inboundMessageConfig.subscriptionLimits
+        inboundMessageConfig.subscriptionLimits,
       )
 
       if (config.transport) {
         operation.bus = new SocketBus(config.transport, {
           channel: ({ channel, event, data, except }) => {
             this.#traceBroadcast({ target: 'channel', channel, event, via: 'bus', except }, () =>
-              this.#broadcastLocally(
-                serializeFrame({ type: 'event', channel, event, data }),
-                channel,
-                except
-              )
+              this.#broadcastLocally(serializeFrame({ type: 'event', channel, event, data }), channel, except),
             )
           },
           broadcast: ({ event, data }) => {
             this.#traceBroadcast({ target: 'global', event, via: 'bus' }, () =>
-              this.#broadcastLocally(serializeFrame({ type: 'event', event, data }))
+              this.#broadcastLocally(serializeFrame({ type: 'event', event, data })),
             )
           },
           presenceSockets: (channel) => {
@@ -478,7 +464,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         websocketServer,
         websocketConfig,
         runWithHttpContext,
-        (message, error) => this.#warn(message, error)
+        (message, error) => this.#warn(message, error),
       )
 
       const upgradeHandler: SocketUpgradeHandler = (request, socket, head) => {
@@ -515,11 +501,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         if (operation.closeRequested) {
           await this.#closeBootBusAfterStart(operation)
         }
-        if (
-          this.#lifecycle.status === 'failed' &&
-          this.#lifecycle.resources === operation &&
-          !this.#lifecycle.close
-        ) {
+        if (this.#lifecycle.status === 'failed' && this.#lifecycle.resources === operation && !this.#lifecycle.close) {
           await this.close()
         }
         throw error
@@ -535,7 +517,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   #handleConnection(
     connection: WebSocket,
     upgrade: AcceptedUpgrade<User>,
-    inboundMessageConfig: InboundMessageConfig
+    inboundMessageConfig: InboundMessageConfig,
   ): void {
     if (!this.ready) {
       connection.terminate()
@@ -549,7 +531,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         this.#sockets.set(socket.id, socket)
         this.#emitLifecycleEvent('connect', { socket })
       },
-      { socketId: socket.id }
+      { socketId: socket.id },
     )
 
     connection.on('error', () => {})
@@ -589,11 +571,11 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
               connection,
               message.id === undefined
                 ? { type: 'error', error: 'Unexpected socket error' }
-                : Reply.error(message.id, 'Unexpected socket error').toFrame()
+                : Reply.error(message.id, 'Unexpected socket error').toFrame(),
             )
           })
         },
-        { maxDepth: inboundMessageConfig.maxQueuedMessages }
+        { maxDepth: inboundMessageConfig.maxQueuedMessages },
       )
 
       if (!enqueued) {
@@ -643,7 +625,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
           socketId: socket.id,
           reason: 'close',
           subscriptions: channelSubscriptions?.subscriptionCountFor(socket.id) ?? 0,
-        }
+        },
       )
       .finally(() => {
         this.#socketFinalizations.delete(socket.id)
@@ -653,10 +635,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     return finalization
   }
 
-  async #handleMessage(
-    socket: AuthenticatedSocket<User>,
-    message: TransportMessage
-  ): Promise<void> {
+  async #handleMessage(socket: AuthenticatedSocket<User>, message: TransportMessage): Promise<void> {
     if (!message.valid) {
       this.#sendFrame(socket.raw.connection, message.toRejectionFrame())
       return
@@ -705,8 +684,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         }
 
         await unsubscribeChannel.tracePromise(async () => {
-          traceMessage.removed =
-            (await this.#channelSubscriptions?.leave(socket, message.channel)) ?? false
+          traceMessage.removed = (await this.#channelSubscriptions?.leave(socket, message.channel)) ?? false
           traceMessage.ok = true
           if (traceMessage.removed) {
             this.#emitLifecycleEvent('unsubscribe', { socket, channel: message.channel })
@@ -725,7 +703,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
   async #handleChannelFrame(
     socket: AuthenticatedSocket<User>,
-    message: Extract<TransportMessage, { type: 'message' | 'whisper' }>
+    message: Extract<TransportMessage, { type: 'message' | 'whisper' }>,
   ): Promise<void> {
     const payload = message.toChannelMessage()
     const traceMessage: SocketChannelMessage = {
@@ -748,7 +726,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   async #handleChannelPayload(
     socket: AuthenticatedSocket<User>,
     type: 'message' | 'whisper',
-    payload: ChannelMessage
+    payload: ChannelMessage,
   ): Promise<ChannelAck> {
     if (typeof payload.channel !== 'string' || typeof payload.event !== 'string') {
       return { ok: false, error: `Invalid channel ${type}` }
@@ -837,9 +815,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
           traceMessage.except = emission.except
         }
 
-        this.#traceBroadcast(traceMessage, () =>
-          this.#broadcastLocally(serializedFrame, channel, emission.except)
-        )
+        this.#traceBroadcast(traceMessage, () => this.#broadcastLocally(serializedFrame, channel, emission.except))
         return
       }
       case 'global': {
@@ -850,7 +826,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         })
         this.#bus?.publishBroadcast(emission.event, emission.data)
         this.#traceBroadcast({ target: 'global', event: emission.event, via: 'local' }, () =>
-          this.#broadcastLocally(serializedFrame)
+          this.#broadcastLocally(serializedFrame),
         )
       }
     }
@@ -902,7 +878,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
     this.#warn(
       `dropped an outbound message of ${size} bytes over websocket.maxOutboundPayload (%d bytes)`,
-      this.#outboundMessageConfig.maxOutboundPayload
+      this.#outboundMessageConfig.maxOutboundPayload,
     )
     return true
   }
@@ -911,9 +887,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (this.#exceedsOutboundPayload(serializedFrame)) return 0
     const frame = Buffer.from(serializedFrame)
     const recipients =
-      channel === undefined
-        ? this.#sockets.keys()
-        : (this.#channelSubscriptions?.getSocketIds(channel) ?? [])
+      channel === undefined ? this.#sockets.keys() : (this.#channelSubscriptions?.getSocketIds(channel) ?? [])
     let delivered = 0
 
     for (const socketId of recipients) {
@@ -934,10 +908,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     }
 
     this.#presenceManager.setSocketFetcher(async (channel) => {
-      return [
-        ...this.#presenceManager!.getLocalSockets(channel),
-        ...(await bus.fetchPresenceSockets(channel)),
-      ]
+      return [...this.#presenceManager!.getLocalSockets(channel), ...(await bus.fetchPresenceSockets(channel))]
     })
   }
 
@@ -1010,7 +981,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
   #emitLifecycleEvent<EventName extends keyof SocketEvents<User>>(
     eventName: EventName,
-    event: SocketEvents<User>[EventName]
+    event: SocketEvents<User>[EventName],
   ): void {
     void this.emit(eventName, event).catch((error) => {
       try {
@@ -1163,7 +1134,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   #startClose(
     resources: SocketServiceResources<User>,
     pendingBoot?: Promise<void>,
-    preservedError?: Error
+    preservedError?: Error,
   ): Promise<void> {
     const deferred = Promise.withResolvers<void>()
     const close = deferred.promise
@@ -1188,7 +1159,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
           this.#lifecycle = { status: 'failed', error: failure, close }
         }
         deferred.reject(error)
-      }
+      },
     )
     return close
   }
@@ -1196,10 +1167,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   async #waitForBootClose(pendingBoot: Promise<void>, deadline: number): Promise<void> {
     const result = await settleBeforeDeadline(pendingBoot, deadline)
     if (result === null) {
-      this.#warn(
-        'socket boot exceeded the %dms shutdown timeout; forcing cleanup',
-        this.#shutdownTimeout
-      )
+      this.#warn('socket boot exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
     }
   }
 
@@ -1228,10 +1196,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (finalizations.length === 0) return []
     const results = await settleBeforeDeadline(Promise.allSettled(finalizations), deadline)
     if (results === null) {
-      this.#warn(
-        'socket finalization exceeded the %dms shutdown timeout; forcing cleanup',
-        this.#shutdownTimeout
-      )
+      this.#warn('socket finalization exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
       return []
     }
     if (results.status === 'rejected') return []
@@ -1246,7 +1211,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   async #closeBus(
     resources: SocketServiceResources<User>,
     bus: SocketBus | null | undefined,
-    deadline: number
+    deadline: number,
   ): Promise<unknown[]> {
     if (!bus) return []
 
@@ -1256,10 +1221,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         : bus.close()
     const result = await settleBeforeDeadline(close, deadline)
     if (result === null) {
-      this.#warn(
-        'socket transport exceeded the %dms shutdown timeout; forcing cleanup',
-        this.#shutdownTimeout
-      )
+      this.#warn('socket transport exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
       return []
     }
     return result.status === 'rejected' ? [result.reason] : []
@@ -1268,10 +1230,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   async #finishServerClose(close: Promise<unknown | null>, deadline: number): Promise<unknown[]> {
     const result = await settleBeforeDeadline(close, deadline)
     if (result === null) {
-      this.#warn(
-        'socket server exceeded the %dms shutdown timeout; forcing cleanup',
-        this.#shutdownTimeout
-      )
+      this.#warn('socket server exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
       return []
     }
     if (result.status === 'rejected' || !result.value) return []
@@ -1288,17 +1247,13 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     throw error
   }
 
-  async #close(
-    resources: SocketServiceResources<User>,
-    pendingBoot?: Promise<void>
-  ): Promise<void> {
+  async #close(resources: SocketServiceResources<User>, pendingBoot?: Promise<void>): Promise<void> {
     const deadline = Date.now() + this.#shutdownTimeout
     if (pendingBoot) await this.#waitForBootClose(pendingBoot, deadline)
 
     const runtime = resources.kind === 'runtime' ? resources : resources.runtime
     const channelSubscriptions =
-      runtime?.channelSubscriptions ??
-      (resources.kind === 'boot' ? resources.channelSubscriptions : undefined)
+      runtime?.channelSubscriptions ?? (resources.kind === 'boot' ? resources.channelSubscriptions : undefined)
     const bus = runtime?.bus ?? (resources.kind === 'boot' ? resources.bus : undefined)
 
     if (runtime) {
@@ -1310,11 +1265,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     // Hooks share one shutdownTimeout with a preceding closeWebSockets(), so
     // the provider's shutdown sequence does not wait for them twice.
     const hooksDeadline = Math.min(deadline, runtime?.hooksDeadline ?? deadline)
-    const errors = await this.#closeSockets(
-      hooksDeadline,
-      SERVICE_RESTART_CODE,
-      SERVICE_RESTART_REASON
-    )
+    const errors = await this.#closeSockets(hooksDeadline, SERVICE_RESTART_CODE, SERVICE_RESTART_REASON)
 
     this.#cleanup(channelSubscriptions)
     this.#presenceManager?.setSocketFetcher(null)

@@ -1,8 +1,8 @@
+import type { SocketConfig, SocketUpgradeContext } from './types.js'
+import type { HttpContext } from '@adonisjs/core/http'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { WebSocket, WebSocketServer } from 'ws'
-import type { HttpContext } from '@adonisjs/core/http'
-import type { SocketConfig, SocketUpgradeContext } from './types.js'
 
 export const DEFAULT_WEBSOCKET_PATH = '/socket'
 
@@ -17,14 +17,10 @@ type AcceptUpgrade<User> = (connection: WebSocket, upgrade: AcceptedUpgrade<User
 export type SocketUpgradeContextRunner = <Result>(
   request: IncomingMessage,
   handler: (httpContext: HttpContext) => Promise<Result>,
-  shortCircuitBeforeMiddleware?: (
-    httpContext: HttpContext
-  ) => Result | undefined | Promise<Result | undefined>
+  shortCircuitBeforeMiddleware?: (httpContext: HttpContext) => Result | undefined | Promise<Result | undefined>,
 ) => Promise<Result>
 
-type UpgradeResult<User> =
-  | { accepted: AcceptedUpgrade<User> }
-  | { rejected: 'authentication' | 'origin' }
+type UpgradeResult<User> = { accepted: AcceptedUpgrade<User> } | { rejected: 'authentication' | 'origin' }
 
 export class SocketUpgrader<User = unknown> {
   #path: string
@@ -33,17 +29,12 @@ export class SocketUpgrader<User = unknown> {
     private server: WebSocketServer,
     private config: SocketConfig<User>['websocket'] | undefined,
     private runWithHttpContext: SocketUpgradeContextRunner,
-    private reportError: (message: string, error: unknown) => void = () => {}
+    private reportError: (message: string, error: unknown) => void = () => {},
   ) {
     this.#path = config?.path ?? DEFAULT_WEBSOCKET_PATH
   }
 
-  async handle(
-    request: IncomingMessage,
-    socket: Duplex,
-    head: Buffer,
-    accept: AcceptUpgrade<User>
-  ): Promise<boolean> {
+  async handle(request: IncomingMessage, socket: Duplex, head: Buffer, accept: AcceptUpgrade<User>): Promise<boolean> {
     if (!this.#matchesPath(request)) {
       return false
     }
@@ -96,9 +87,7 @@ export class SocketUpgrader<User = unknown> {
     }
 
     const forwardedHeader = request.headers['x-forwarded-proto']
-    const forwardedProtocol = (
-      Array.isArray(forwardedHeader) ? forwardedHeader[0] : forwardedHeader
-    )
+    const forwardedProtocol = (Array.isArray(forwardedHeader) ? forwardedHeader[0] : forwardedHeader)
       ?.split(',')[0]
       ?.trim()
     const protocol =
@@ -146,7 +135,7 @@ export class SocketUpgrader<User = unknown> {
       },
       (httpContext) => {
         return this.#isOriginAllowed(request, httpContext) ? undefined : { rejected: 'origin' }
-      }
+      },
     )
   }
 

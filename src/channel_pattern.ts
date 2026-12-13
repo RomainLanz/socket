@@ -1,18 +1,10 @@
-import {
-  matchRouteTokens,
-  parseRoute,
-  type RouteParams,
-  type RouteToken,
-} from '@boringnode/route-matcher'
+import { matchRouteTokens, parseRoute, type RouteParams, type RouteToken } from '@boringnode/route-matcher'
 
 type MatchParams = Record<string, string>
 
 export function normalizeChannelParams(params: RouteParams): MatchParams {
   return Object.fromEntries(
-    Object.entries(params).map(([name, value]) => [
-      name,
-      Array.isArray(value) ? value.join('/') : value,
-    ])
+    Object.entries(params).map(([name, value]) => [name, Array.isArray(value) ? value.join('/') : value]),
   )
 }
 

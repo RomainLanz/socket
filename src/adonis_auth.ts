@@ -14,9 +14,7 @@ export function authenticateWithAdonisAuth<User = unknown>(): SocketAuthenticati
       typeof Reflect.get(auth, 'authenticateUsing') !== 'function' ||
       typeof Reflect.get(auth, 'getUserOrFail') !== 'function'
     ) {
-      throw new Error(
-        'AdonisJS Auth must be initialized by websocket middleware before authenticating sockets'
-      )
+      throw new Error('AdonisJS Auth must be initialized by websocket middleware before authenticating sockets')
     }
 
     const authenticator: AdonisAuthenticator = {

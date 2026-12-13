@@ -13,11 +13,7 @@ type ChannelInstance<Entry> = Entry extends {
   ? Instance
   : never
 
-type HandlerName<E, K> = E extends { readonly handlers: infer H }
-  ? K extends keyof H
-    ? H[K]
-    : never
-  : never
+type HandlerName<E, K> = E extends { readonly handlers: infer H } ? (K extends keyof H ? H[K] : never) : never
 
 type HandlerAck<Entry, Event> =
   HandlerName<Entry, Event> extends keyof ChannelInstance<Entry>
@@ -29,10 +25,7 @@ type HandlerAck<Entry, Event> =
 type HandlerPayload<Entry, Event> =
   HandlerName<Entry, Event> extends keyof ChannelInstance<Entry>
     ? ChannelInstance<Entry>[HandlerName<Entry, Event>] extends (...args: any[]) => unknown
-      ? Parameters<ChannelInstance<Entry>[HandlerName<Entry, Event>]> extends [
-          unknown,
-          ...infer Rest,
-        ]
+      ? Parameters<ChannelInstance<Entry>[HandlerName<Entry, Event>]> extends [unknown, ...infer Rest]
         ? Rest extends []
           ? undefined
           : Rest[0]
@@ -49,19 +42,11 @@ type ClientContracts<Entry> = Entry extends { readonly handlers: infer Handlers 
     }
   : unknown
 
-type ContractOfEntry<Entry> = ChannelContract<
-  ClientContracts<Entry>,
-  ChannelServerEventsOf<ChannelInstance<Entry>>
->
+type ContractOfEntry<Entry> = ChannelContract<ClientContracts<Entry>, ChannelServerEventsOf<ChannelInstance<Entry>>>
 
-type RegistryChannels<Registry> = Registry extends { readonly channels: infer Channels }
-  ? Channels
-  : never
+type RegistryChannels<Registry> = Registry extends { readonly channels: infer Channels } ? Channels : never
 
-type RegistryChannelEntry<
-  Registry,
-  Pattern extends ChannelPattern<Registry>,
-> = RegistryChannels<Registry>[Pattern]
+type RegistryChannelEntry<Registry, Pattern extends ChannelPattern<Registry>> = RegistryChannels<Registry>[Pattern]
 
 /** Channel patterns explicitly declared in a generated registry. */
 export type ChannelPattern<Registry> = Extract<keyof RegistryChannels<Registry>, string>
@@ -84,21 +69,16 @@ export type ChannelParameters<Registry, Pattern extends ChannelPattern<Registry>
     : never
 
 /** A correlated client call for one generated channel pattern. */
-export type ChannelCallArgs<
-  Registry,
-  Pattern extends ChannelPattern<Registry> = ChannelPattern<Registry>,
-> =
+export type ChannelCallArgs<Registry, Pattern extends ChannelPattern<Registry> = ChannelPattern<Registry>> =
   Pattern extends ChannelPattern<Registry>
     ? ChannelParameters<Registry, Pattern> extends undefined
       ? [pattern: Pattern]
       : [pattern: Pattern, parameters: ChannelParameters<Registry, Pattern>]
     : never
 
-type ClientEvents<Contract> =
-  Contract extends ChannelContract<infer Events, unknown> ? Events : never
+type ClientEvents<Contract> = Contract extends ChannelContract<infer Events, unknown> ? Events : never
 
-type ServerEvents<Contract> =
-  Contract extends ChannelContract<unknown, infer Events> ? Events : never
+type ServerEvents<Contract> = Contract extends ChannelContract<unknown, infer Events> ? Events : never
 
 /** Client events accepted by a generated channel. */
 export type ChannelClientEvent<Registry, Pattern extends ChannelPattern<Registry>> = Extract<

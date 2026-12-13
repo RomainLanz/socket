@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import ts from 'typescript'
 import { test } from '@japa/runner'
+import ts from 'typescript'
 import { generateSocketRegistry } from '../src/assembler_hook.js'
 
 class Buffer {
@@ -37,7 +37,7 @@ function generate(files: { name: string; source: string }[]) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
     const source = file.source.replace(
       /export default class ([A-Za-z_$][\w$]*)(\s*)\{/,
-      `export default class $1 extends BaseChannel$2{`
+      `export default class $1 extends BaseChannel$2{`,
     )
     fs.writeFileSync(filePath, `import { BaseChannel } from '@rlanz/socket'\n${source}`)
     return filePath
@@ -52,7 +52,7 @@ function generate(files: { name: string; source: string }[]) {
         configs.set(name, value)
       },
       async addFile() {},
-    }
+    },
   )
   const config = configs.get('socketChannels')
   const buffer = new Buffer()
@@ -60,7 +60,7 @@ function generate(files: { name: string; source: string }[]) {
     { asList: () => Object.fromEntries(paths.map((filePath, index) => [String(index), filePath])) },
     buffer,
     config,
-    { toImportPath: (filePath: string) => `#channels/${path.basename(filePath, '.ts')}` }
+    { toImportPath: (filePath: string) => `#channels/${path.basename(filePath, '.ts')}` },
   )
   fs.rmSync(root, { recursive: true })
   return buffer.toString()
@@ -85,7 +85,7 @@ test.group('assembler hook', () => {
           configs.set(name, config)
         },
         async addFile() {},
-      } as never
+      } as never,
     )
 
     assert.deepEqual([...configs.keys()], ['socketChannels', 'socketServerChannels'])
@@ -133,17 +133,11 @@ test.group('assembler hook', () => {
     assert.include(output, `readonly 'wildcard': string | number`)
     assert.include(output, `readonly 'chat:send': 'sendMessage'`)
     assert.include(output, `readonly 'alerts:read': 'read'`)
-    assert.isBelow(
-      output.indexOf('#channels/chat_channel'),
-      output.indexOf('#channels/alerts_channel')
-    )
+    assert.isBelow(output.indexOf('#channels/chat_channel'), output.indexOf('#channels/alerts_channel'))
     assert.include(output, `readonly channel: typeof import('#channels/chat_channel').default`)
-    const generatedSource = ts.createSourceFile(
-      'socket.ts',
-      output,
-      ts.ScriptTarget.Latest,
-      true
-    ) as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }
+    const generatedSource = ts.createSourceFile('socket.ts', output, ts.ScriptTarget.Latest, true) as ts.SourceFile & {
+      parseDiagnostics: readonly ts.Diagnostic[]
+    }
     assert.lengthOf(generatedSource.parseDiagnostics, 0)
   })
 
@@ -164,7 +158,7 @@ test.group('assembler hook', () => {
           configs.set(name, value)
         },
         async addFile() {},
-      }
+      },
     )
 
     const clientConfig = configs.get('socketChannels')
@@ -189,17 +183,14 @@ test.group('assembler hook', () => {
           configs.set(name, value)
         },
         async addFile() {},
-      } as never
+      } as never,
     )
 
     assert.equal(configs.get('socketChannels').importAlias, '#channels')
     assert.equal(configs.get('socketServerChannels').importAlias, '#channels')
   })
 
-  test('generates a runtime manifest that Node resolves through the app import map', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('generates a runtime manifest that Node resolves through the app import map', async ({ assert, cleanup }) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-assembler-app-'))
     cleanup(() => fs.rmSync(root, { recursive: true }))
     fs.writeFileSync(
@@ -211,7 +202,7 @@ test.group('assembler hook', () => {
           '#generated/*': './.adonisjs/server/*.js',
           '#channels/*': './app/channels/*.js',
         },
-      })
+      }),
     )
     const channelPath = path.join(root, 'app/channels/chat_channel.js')
     fs.mkdirSync(path.dirname(channelPath), { recursive: true })
@@ -226,15 +217,14 @@ test.group('assembler hook', () => {
           configs.set(name, value)
         },
         async addFile() {},
-      } as never
+      } as never,
     )
     const config = configs.get('socketServerChannels')
     const source = path.join(root, config.source)
     const buffer = new Buffer()
     config.as({ asList: () => ({ chat: channelPath }) }, buffer, config, {
       // Mirrors the Assembler index generator: swap the source directory for the alias.
-      toImportPath: (filePath: string) =>
-        filePath.replace(source, config.importAlias).replace(/\.[^/.]+$/, ''),
+      toImportPath: (filePath: string) => filePath.replace(source, config.importAlias).replace(/\.[^/.]+$/, ''),
     })
     const manifestPath = path.join(root, config.output)
     fs.mkdirSync(path.dirname(manifestPath), { recursive: true })
@@ -260,7 +250,7 @@ test.group('assembler hook', () => {
           configs.set(name, value)
         },
         async addFile() {},
-      }
+      },
     )
 
     const buffer = new Buffer()
@@ -292,7 +282,7 @@ test.group('assembler hook', () => {
         async addFile(filePath: string) {
           regenerated.push(filePath)
         },
-      }
+      },
     )
 
     await fileChanged?.('app/channels/chat_channel.ts', '/app/channels/chat_channel.ts')
@@ -328,7 +318,7 @@ test.group('assembler hook', () => {
           }
         `.replace(
           'export default class PayloadsChannel',
-          `import { onMessage } from '@rlanz/socket/decorators'\nexport default class PayloadsChannel`
+          `import { onMessage } from '@rlanz/socket/decorators'\nexport default class PayloadsChannel`,
         ),
       },
     ]).replaceAll(`'#channels/payloads_channel'`, `'./channel.js'`)
@@ -344,7 +334,7 @@ test.group('assembler hook', () => {
           two(socket: unknown, payload: { body: string }): void
           optional(socket: unknown, payload?: { body: string }): void
         }
-        export default PayloadsChannel`
+        export default PayloadsChannel`,
       )
 
       const program = ts.createProgram([path.join(root, 'socket.ts')], {
@@ -357,10 +347,8 @@ test.group('assembler hook', () => {
       })
       const diagnostics = ts.getPreEmitDiagnostics(program)
       assert.deepEqual(
-        diagnostics.map((diagnostic) =>
-          ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')
-        ),
-        []
+        diagnostics.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+        [],
       )
     } finally {
       fs.rmSync(root, { recursive: true })
@@ -410,9 +398,7 @@ test.group('assembler hook', () => {
     assert.notInclude(output, 'readonly channel:')
   })
 
-  test('omits patterns unsupported by generated matching without restricting runtime routing', ({
-    assert,
-  }) => {
+  test('omits patterns unsupported by generated matching without restricting runtime routing', ({ assert }) => {
     const output = generate([
       {
         name: 'dynamic_channel.ts',
@@ -437,7 +423,7 @@ test.group('assembler hook', () => {
             }`,
           },
         ]),
-      'needs a literal event'
+      'needs a literal event',
     )
   })
 
@@ -453,7 +439,7 @@ test.group('assembler hook', () => {
             }`,
           },
         ]),
-      'must not be abstract'
+      'must not be abstract',
     )
   })
 
@@ -482,7 +468,7 @@ test.group('assembler hook', () => {
                 }`,
             },
           ]),
-        error
+        error,
       )
     })
   }
@@ -519,7 +505,7 @@ test.group('assembler hook', () => {
             `,
           },
         ]),
-      'static method'
+      'static method',
     )
   })
 
@@ -536,7 +522,7 @@ test.group('assembler hook', () => {
             source: `export default class SecondChannel { static pattern = 'duplicate' }`,
           },
         ]),
-      "pattern 'duplicate' is declared more than once"
+      "pattern 'duplicate' is declared more than once",
     )
   })
 
@@ -553,7 +539,7 @@ test.group('assembler hook', () => {
             source: `export default class SecondChannel { static pattern = 'chat/:id' }`,
           },
         ]),
-      "pattern 'chat/:id' is declared more than once"
+      "pattern 'chat/:id' is declared more than once",
     )
   })
 })

@@ -1,9 +1,6 @@
 import { test } from '@japa/runner'
 import { BaseChannel } from '../src/base_channel.js'
-import {
-  ChannelSubscriptionStorage,
-  type StoredChannelSubscription,
-} from '../src/channel_subscription_storage.js'
+import { ChannelSubscriptionStorage, type StoredChannelSubscription } from '../src/channel_subscription_storage.js'
 
 function makeSubscription(channelName: string): StoredChannelSubscription {
   return {

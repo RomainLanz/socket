@@ -1,15 +1,15 @@
-import type { ApplicationService } from '@adonisjs/core/types'
-import type { HttpContext, Server as AdonisServer } from '@adonisjs/core/http'
-import type { Logger } from '@adonisjs/logger'
-import type { MiddlewareAsClass } from '@adonisjs/core/types/http'
 import { ServerResponse } from 'node:http'
-import { SocketService } from '../src/socket_service.js'
-import { ChannelRouter } from '../src/channel_router.js'
 import { BaseChannel } from '../src/base_channel.js'
+import { ChannelRouter } from '../src/channel_router.js'
 import { PresenceManager } from '../src/presence_manager.js'
+import { SERVER_GOING_AWAY_CODE, SERVER_GOING_AWAY_REASON } from '../src/shared_types.js'
+import { SocketService } from '../src/socket_service.js'
 import type { SocketUpgradeContextRunner } from '../src/socket_upgrader.js'
 import type { SocketConfig, SocketHttpMiddleware } from '../src/types.js'
-import { SERVER_GOING_AWAY_CODE, SERVER_GOING_AWAY_REASON } from '../src/shared_types.js'
+import type { HttpContext, Server as AdonisServer } from '@adonisjs/core/http'
+import type { ApplicationService } from '@adonisjs/core/types'
+import type { MiddlewareAsClass } from '@adonisjs/core/types/http'
+import type { Logger } from '@adonisjs/logger'
 
 declare module '@adonisjs/core/types' {
   interface ContainerBindings {
@@ -36,7 +36,7 @@ export default class SocketProvider {
             const instance = await resolver.make(Middleware)
             await resolver.call(instance, 'handle', [ctx, next])
           }
-        }
+        },
       )
     })
 
@@ -84,13 +84,7 @@ export default class SocketProvider {
     }
 
     try {
-      await socket.boot(
-        httpServer,
-        config,
-        router,
-        logger,
-        this.#createUpgradeContextRunner(config, server)
-      )
+      await socket.boot(httpServer, config, router, logger, this.#createUpgradeContextRunner(config, server))
       this.app.terminating(async () => {
         try {
           await socket.closeWebSockets(SERVER_GOING_AWAY_CODE, SERVER_GOING_AWAY_REASON)
@@ -128,21 +122,14 @@ export default class SocketProvider {
   /**
    * Creates an AdonisJS HTTP context for WebSocket upgrade requests.
    */
-  #createUpgradeContextRunner(
-    config: SocketConfig,
-    server: AdonisServer
-  ): SocketUpgradeContextRunner {
+  #createUpgradeContextRunner(config: SocketConfig, server: AdonisServer): SocketUpgradeContextRunner {
     const middleware = config.websocket?.middleware ?? []
 
     return async (request, handler, shortCircuitBeforeMiddleware) => {
       const response = new ServerResponse(request)
       const adonisRequest = server.createRequest(request, response)
       const adonisResponse = server.createResponse(request, response)
-      const httpContext = server.createHttpContext(
-        adonisRequest,
-        adonisResponse,
-        this.app.container.createResolver()
-      )
+      const httpContext = server.createHttpContext(adonisRequest, adonisResponse, this.app.container.createResolver())
 
       const earlyResult = await shortCircuitBeforeMiddleware?.(httpContext)
       if (earlyResult !== undefined) {
@@ -160,7 +147,7 @@ export default class SocketProvider {
     server: AdonisServer,
     middleware: NonNullable<NonNullable<SocketConfig['websocket']>['middleware']>,
     httpContext: HttpContext,
-    handler: (httpContext: HttpContext) => Promise<Result>
+    handler: (httpContext: HttpContext) => Promise<Result>,
   ): Promise<Result> {
     if (middleware.length === 0) {
       return handler(httpContext)
@@ -174,7 +161,7 @@ export default class SocketProvider {
 
         const moduleExports = await (one as Exclude<SocketHttpMiddleware, MiddlewareAsClass>)()
         return moduleExports.default
-      })
+      }),
     )
 
     let outcome: { value: Result } | undefined

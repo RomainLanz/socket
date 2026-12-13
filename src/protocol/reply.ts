@@ -1,5 +1,5 @@
-import type { ChannelAck, ServerProtocolMessage } from '../shared_types.js'
 import type { ChannelSubscribeResult } from '../channel_subscriptions.js'
+import type { ChannelAck, ServerProtocolMessage } from '../shared_types.js'
 
 const INVALID_SOCKET_MESSAGE = 'Invalid socket message'
 
@@ -28,10 +28,7 @@ export class Reply {
     return Reply.error(id, INVALID_SOCKET_MESSAGE).toFrame()
   }
 
-  static fromSubscribeResult(
-    id: string | undefined,
-    result: ChannelSubscribeResult | undefined
-  ): Reply {
+  static fromSubscribeResult(id: string | undefined, result: ChannelSubscribeResult | undefined): Reply {
     if (!result) {
       return Reply.error(id, 'Socket service is not initialized')
     }

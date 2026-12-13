@@ -1,5 +1,5 @@
-import type { Serializable } from '@boringnode/bus/types/core'
 import { PRESENCE_DATA_KEY, type PresenceSocket, type PresenceUser } from './presence_manager.js'
+import type { Serializable } from '@boringnode/bus/types/core'
 
 type SerializablePresenceUser = {
   [key: string]: Serializable
@@ -21,7 +21,7 @@ export interface SerializablePresenceSocket {
 export class PresenceSocketFrame {
   private constructor(
     private readonly transportValue: SerializablePresenceSocket,
-    private readonly socketValue: PresenceSocket
+    private readonly socketValue: PresenceSocket,
   ) {}
 
   /**
@@ -91,11 +91,7 @@ export class PresenceSocketFrame {
       }
 
       const user = candidate as Record<string, unknown>
-      if (
-        typeof user.id !== 'string' ||
-        typeof user.joinedAt !== 'string' ||
-        Number.isNaN(Date.parse(user.joinedAt))
-      ) {
+      if (typeof user.id !== 'string' || typeof user.joinedAt !== 'string' || Number.isNaN(Date.parse(user.joinedAt))) {
         return null
       }
 

@@ -12,9 +12,6 @@ import {
   type MaybeRefOrGetter,
   type ShallowRef,
 } from 'vue'
-import type { Channel } from './channel.js'
-import { buildChannelName, type Socket } from './socket.js'
-import type { ConnectionState, EventHandler } from './types.js'
 import {
   acquireChannel,
   acquireSocketOwnership,
@@ -28,22 +25,21 @@ import {
   type FrameworkParameterizedChannelPattern,
   type FrameworkStaticChannelPattern,
 } from './framework.js'
+import { buildChannelName, type Socket } from './socket.js'
+import type { Channel } from './channel.js'
+import type { ConnectionState, EventHandler } from './types.js'
 
 interface VueSocketContext<Registry> {
   socket: Socket<Registry>
   state: ShallowRef<ConnectionState>
 }
 
-type ChannelParameterInput<
-  Registry,
-  Pattern extends FrameworkChannelPattern<Registry>,
-> = MaybeRefOrGetter<FrameworkChannelParameters<Registry, Pattern>>
+type ChannelParameterInput<Registry, Pattern extends FrameworkChannelPattern<Registry>> = MaybeRefOrGetter<
+  FrameworkChannelParameters<Registry, Pattern>
+>
 
 type VueChannelCallArgs<Registry> = {
-  [Pattern in FrameworkChannelPattern<Registry>]: FrameworkChannelParameters<
-    Registry,
-    Pattern
-  > extends undefined
+  [Pattern in FrameworkChannelPattern<Registry>]: FrameworkChannelParameters<Registry, Pattern> extends undefined
     ? [pattern: Pattern]
     : [pattern: Pattern, parameters: ChannelParameterInput<Registry, Pattern>]
 }[FrameworkChannelPattern<Registry>]
@@ -89,10 +85,7 @@ export function createSocketComposables<Registry = never>() {
   ): Readonly<ShallowRef<FrameworkChannel<Registry, Args[0]> | null>>
   function useChannel(pattern: null): Readonly<ShallowRef<null>>
   function useChannel(
-    ...args: [
-      pattern: FrameworkChannelPattern<Registry> | null,
-      parameterInput?: MaybeRefOrGetter<object | undefined>,
-    ]
+    ...args: [pattern: FrameworkChannelPattern<Registry> | null, parameterInput?: MaybeRefOrGetter<object | undefined>]
   ): Readonly<ShallowRef<Channel<any> | null>> {
     const [pattern, parameterInput] = args
     const socket = useSocket()
@@ -101,21 +94,17 @@ export function createSocketComposables<Registry = never>() {
     watch(
       () => (pattern === null ? null : toValue(parameterInput)),
       (parameters, _previousParameters, onCleanup) => {
-        const nextName =
-          pattern === null ? null : buildChannelName(pattern, parameters as object | undefined)
+        const nextName = pattern === null ? null : buildChannelName(pattern, parameters as object | undefined)
         if (nextName === null || pattern === null) {
           channel.value = null
           return
         }
-        const channelArgs = createChannelCallArgs<Registry>(
-          pattern,
-          parameters as object | undefined
-        )
+        const channelArgs = createChannelCallArgs<Registry>(pattern, parameters as object | undefined)
         const acquired = acquireChannel(socket, ...channelArgs)
         channel.value = acquired.channel
         onCleanup(() => acquired.lease.release())
       },
-      { immediate: true }
+      { immediate: true },
     )
 
     return channel
@@ -128,7 +117,7 @@ export function createSocketComposables<Registry = never>() {
   >(
     pattern: Pattern | null,
     event: Event,
-    handler: EventHandler<FrameworkChannelEventPayload<Registry, Pattern, Event>>
+    handler: EventHandler<FrameworkChannelEventPayload<Registry, Pattern, Event>>,
   ): void
   function useChannelEvent<
     const Pattern extends FrameworkParameterizedChannelPattern<Registry>,
@@ -137,12 +126,9 @@ export function createSocketComposables<Registry = never>() {
     pattern: Pattern | null,
     parameters: ChannelParameterInput<Registry, Pattern>,
     event: Event,
-    handler: EventHandler<FrameworkChannelEventPayload<Registry, Pattern, Event>>
+    handler: EventHandler<FrameworkChannelEventPayload<Registry, Pattern, Event>>,
   ): void
-  function useChannelEvent(
-    pattern: FrameworkChannelPattern<Registry> | null,
-    ...args: unknown[]
-  ): void {
+  function useChannelEvent(pattern: FrameworkChannelPattern<Registry> | null, ...args: unknown[]): void {
     const socket = useSocket()
     const { parameterInput, event, handler } = resolveChannelEventArgs<
       MaybeRefOrGetter<object | undefined>,
@@ -152,18 +138,14 @@ export function createSocketComposables<Registry = never>() {
     watch(
       () => (pattern === null ? null : toValue(parameterInput)),
       (parameters, _previousParameters, onCleanup) => {
-        const nextName =
-          pattern === null ? null : buildChannelName(pattern, parameters as object | undefined)
+        const nextName = pattern === null ? null : buildChannelName(pattern, parameters as object | undefined)
         if (nextName === null || pattern === null) return
-        const channelArgs = createChannelCallArgs<Registry>(
-          pattern,
-          parameters as object | undefined
-        )
+        const channelArgs = createChannelCallArgs<Registry>(pattern, parameters as object | undefined)
         const { lease } = acquireChannel(socket, ...channelArgs)
         lease.listen(event, handler)
         onCleanup(() => lease.release())
       },
-      { immediate: true }
+      { immediate: true },
     )
   }
 

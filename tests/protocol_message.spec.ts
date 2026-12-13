@@ -10,7 +10,7 @@ test.group('protocol message', () => {
         channel: 'chat/general',
         event: 'typing',
         data: { active: true },
-      })
+      }),
     )
 
     assert.equal(message.valid, true)
@@ -37,7 +37,7 @@ test.group('protocol message', () => {
         channel: 'chat/general',
         event: 'typing',
         data: { active: true },
-      })
+      }),
     )
 
     assert.equal(message.valid, true)
@@ -62,7 +62,7 @@ test.group('protocol message', () => {
         id: 'subscribe-1',
         type: 'subscribe',
         channel: null,
-      })
+      }),
     )
 
     assert.equal(message.valid, false)
@@ -87,7 +87,7 @@ test.group('protocol message', () => {
         type: 'message',
         channel: 'chat/general',
         event: 42,
-      })
+      }),
     )
 
     assert.equal(message.valid, false)

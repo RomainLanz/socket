@@ -63,7 +63,7 @@ test.group('client channel callback isolation', () => {
     assert.equal(channel.count, 1)
     assert.deepEqual(
       channel.users.map((user) => user.name),
-      ['Ada']
+      ['Ada'],
     )
     assert.deepEqual(joining, [])
   })
@@ -83,9 +83,7 @@ test.group('client channel callback isolation', () => {
     assert.equal(channel.count, 1)
   })
 
-  test('ignores snapshots for another channel or with an inconsistent count', async ({
-    assert,
-  }) => {
+  test('ignores snapshots for another channel or with an inconsistent count', async ({ assert }) => {
     const transport = new FakeTransport()
     const channel = new Channel<ChannelContract>('presence/general', transport)
 
@@ -104,14 +102,11 @@ test.group('client channel callback isolation', () => {
     assert.equal(channel.count, 1)
     assert.deepEqual(
       channel.users.map((user) => user.id),
-      ['1']
+      ['1'],
     )
   })
 
-  test('isolates presence and event callbacks after committing presence state', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('isolates presence and event callbacks after committing presence state', async ({ assert, cleanup }) => {
     const runtime = globalThis as typeof globalThis & { reportError?: (error: unknown) => void }
     const previousReportError = runtime.reportError
     const reportedErrors: unknown[] = []
@@ -155,26 +150,16 @@ test.group('client channel callback isolation', () => {
 
     assert.deepEqual(
       channel.users.map((user) => user.name),
-      ['Bert']
+      ['Bert'],
     )
-    assert.deepEqual(order, [
-      'here:1',
-      'joining:1',
-      'leaving:1',
-      'here:1',
-      'first listener',
-      'second listener',
-    ])
+    assert.deepEqual(order, ['here:1', 'joining:1', 'leaving:1', 'here:1', 'first listener', 'second listener'])
     assert.deepEqual(
       reportedErrors.map((error) => (error as Error).message),
-      ['here failed', 'leaving failed', 'here failed', 'listener failed', 'joining failed']
+      ['here failed', 'leaving failed', 'here failed', 'listener failed', 'joining failed'],
     )
   })
 
-  test('isolates callbacks when reading the global error reporter throws', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('isolates callbacks when reading the global error reporter throws', async ({ assert, cleanup }) => {
     const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'reportError')
     Object.defineProperty(globalThis, 'reportError', {
       configurable: true,

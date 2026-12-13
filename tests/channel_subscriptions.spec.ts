@@ -110,7 +110,7 @@ test.group('channel subscriptions', () => {
       {
         ok: true,
         data: { roomId: 'general', data: 'hello' },
-      }
+      },
     )
 
     assert.isTrue(await subscriptions.leave(socket, 'chat/general'))
@@ -131,7 +131,7 @@ test.group('channel subscriptions', () => {
         channel: 'chat/general',
         event: 'message',
       }),
-      { ok: false, error: 'Not subscribed' }
+      { ok: false, error: 'Not subscribed' },
     )
     assert.isFalse(await subscriptions.leave(socket, 'chat/general'))
 
@@ -178,14 +178,14 @@ test.group('channel subscriptions', () => {
         channel: 'slow-leave/general',
         event: 'message',
       }),
-      { ok: false, error: 'Not subscribed' }
+      { ok: false, error: 'Not subscribed' },
     )
     assert.deepEqual(
       subscriptions.relayWhisper(socket, {
         channel: 'slow-leave/general',
         event: 'typing',
       }),
-      { ok: false, error: 'Not subscribed' }
+      { ok: false, error: 'Not subscribed' },
     )
 
     finishLeave.resolve()
@@ -195,9 +195,7 @@ test.group('channel subscriptions', () => {
     assert.isFalse(await subscriptions.leave(socket, 'slow-leave/general'))
   })
 
-  test('removes presence membership before waiting for another channel operation', async ({
-    assert,
-  }) => {
+  test('removes presence membership before waiting for another channel operation', async ({ assert }) => {
     const secondJoinStarted = Promise.withResolvers<void>()
     const finishSecondJoin = Promise.withResolvers<void>()
 
@@ -222,12 +220,7 @@ test.group('channel subscriptions', () => {
     const presence = new PresenceManager()
     const firstSocket = makeSocket('socket-1')
     const secondSocket = makeSocket('socket-2')
-    const subscriptions = new ChannelSubscriptions(
-      makeSocketService(),
-      router,
-      makeLogger(),
-      presence
-    )
+    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
 
     await subscriptions.subscribe(firstSocket, 'serialized-presence/general')
     const secondSubscribe = subscriptions.subscribe(secondSocket, 'serialized-presence/general')
@@ -242,7 +235,7 @@ test.group('channel subscriptions', () => {
         channel: 'serialized-presence/general',
         event: 'message',
       }),
-      { ok: false, error: 'Not subscribed' }
+      { ok: false, error: 'Not subscribed' },
     )
 
     finishSecondJoin.resolve()
@@ -292,13 +285,10 @@ test.group('channel subscriptions', () => {
     const router = new ChannelRouter()
     router.register(ChatChannel as any)
     const socket = makeSocket()
-    const subscriptions = new ChannelSubscriptions(
-      makeSocketService(),
-      router,
-      makeLogger(),
-      undefined,
-      { maxSubscriptionsPerSocket: 1, maxChannelNameLength: 12 }
-    )
+    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), undefined, {
+      maxSubscriptionsPerSocket: 1,
+      maxChannelNameLength: 12,
+    })
 
     assert.isTrue((await subscriptions.subscribe(socket, 'chat/first')).created)
     assert.deepEqual(await subscriptions.subscribe(socket, 'chat/second'), {
@@ -315,9 +305,7 @@ test.group('channel subscriptions', () => {
     assert.isTrue(duplicate.ack.ok)
   })
 
-  test('inherits decorated handlers, lets children override events, and binds this', async ({
-    assert,
-  }) => {
+  test('inherits decorated handlers, lets children override events, and binds this', async ({ assert }) => {
     class ParentChannel extends BaseChannel {
       static pattern = 'decorated/:roomId'
 
@@ -341,17 +329,17 @@ test.group('channel subscriptions', () => {
     onMessage('inherited')(
       ParentChannel.prototype,
       'inherited',
-      Object.getOwnPropertyDescriptor(ParentChannel.prototype, 'inherited')!
+      Object.getOwnPropertyDescriptor(ParentChannel.prototype, 'inherited')!,
     )
     onMessage('overridden')(
       ParentChannel.prototype,
       'overridden',
-      Object.getOwnPropertyDescriptor(ParentChannel.prototype, 'overridden')!
+      Object.getOwnPropertyDescriptor(ParentChannel.prototype, 'overridden')!,
     )
     onMessage('overridden')(
       ChildChannel.prototype,
       'overridden',
-      Object.getOwnPropertyDescriptor(ChildChannel.prototype, 'overridden')!
+      Object.getOwnPropertyDescriptor(ChildChannel.prototype, 'overridden')!,
     )
 
     const router = new ChannelRouter()
@@ -365,14 +353,14 @@ test.group('channel subscriptions', () => {
         channel: 'decorated/general',
         event: 'inherited',
       }),
-      { ok: true, data: 'parent:general' }
+      { ok: true, data: 'parent:general' },
     )
     assert.deepEqual(
       await subscriptions.handleMessage(socket, {
         channel: 'decorated/general',
         event: 'overridden',
       }),
-      { ok: true, data: 'child:general' }
+      { ok: true, data: 'child:general' },
     )
   })
 
@@ -515,9 +503,7 @@ test.group('channel subscriptions', () => {
     assert.deepEqual(subscriptions.getSocketIds('flaky/general'), [socket.id])
   })
 
-  test('join failure after presence add leaves no broadcast target for the failed socket', async ({
-    assert,
-  }) => {
+  test('join failure after presence add leaves no broadcast target for the failed socket', async ({ assert }) => {
     class PresenceChannel extends BaseChannel {
       static pattern = 'presence-targets/:roomId'
       static options = { presence: true }
@@ -569,7 +555,7 @@ test.group('channel subscriptions', () => {
       socketService.broadcasts.flatMap((broadcast: Record<string, unknown>) => {
         return broadcast.recipients as string[]
       }),
-      secondSocket.id
+      secondSocket.id,
     )
   })
 
@@ -599,9 +585,7 @@ test.group('channel subscriptions', () => {
     assert.deepEqual(socket.raw.data, {})
   })
 
-  test('duplicate subscribe returns current presence snapshot without joining again', async ({
-    assert,
-  }) => {
+  test('duplicate subscribe returns current presence snapshot without joining again', async ({ assert }) => {
     class PresenceChannel extends BaseChannel {
       static pattern = 'online/:roomId'
       static options = { presence: true }
@@ -621,12 +605,7 @@ test.group('channel subscriptions', () => {
 
     const socket = makeSocket()
     const presence = new PresenceManager()
-    const subscriptions = new ChannelSubscriptions(
-      makeSocketService(),
-      router,
-      makeLogger(),
-      presence
-    )
+    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
 
     const first = await subscriptions.subscribe(socket, 'online/general')
     const second = await subscriptions.subscribe(socket, 'online/general')
@@ -639,9 +618,7 @@ test.group('channel subscriptions', () => {
     assert.equal(PresenceChannel.joinCount, 1)
   })
 
-  test('keeps an existing subscription when its refreshed presence ack is not serializable', async ({
-    assert,
-  }) => {
+  test('keeps an existing subscription when its refreshed presence ack is not serializable', async ({ assert }) => {
     class PresenceChannel extends BaseChannel {
       static pattern = 'online/:roomId'
       static options = { presence: true }
@@ -659,10 +636,7 @@ test.group('channel subscriptions', () => {
     const subscriptions = new ChannelSubscriptions(makeSocketService(), router, logger, presence)
 
     assert.isTrue((await subscriptions.subscribe(socket, 'online/general')).created)
-    const presenceByChannel = socket.raw.data[PRESENCE_DATA_KEY] as Record<
-      string,
-      Record<string, unknown>
-    >
+    const presenceByChannel = socket.raw.data[PRESENCE_DATA_KEY] as Record<string, Record<string, unknown>>
     presenceByChannel['online/general'].counter = 1n
 
     assert.deepEqual(await subscriptions.subscribe(socket, 'online/general'), {
@@ -699,12 +673,7 @@ test.group('channel subscriptions', () => {
 
     const socket = makeSocket()
     const presence = new PresenceManager()
-    const subscriptions = new ChannelSubscriptions(
-      makeSocketService(),
-      router,
-      makeLogger(),
-      presence
-    )
+    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
 
     const result = await subscriptions.subscribe(socket, 'team/core')
     const presenceData = result.ack.presenceData as PresenceData | undefined
@@ -719,9 +688,7 @@ test.group('channel subscriptions', () => {
     assert.instanceOf(member?.joinedAt, Date)
   })
 
-  test('presence snapshots include members returned by the distributed socket fetcher', async ({
-    assert,
-  }) => {
+  test('presence snapshots include members returned by the distributed socket fetcher', async ({ assert }) => {
     class PresenceChannel extends BaseChannel {
       static pattern = 'distributed/:roomId'
       static options = { presence: true }
@@ -749,30 +716,20 @@ test.group('channel subscriptions', () => {
       return [socket.raw, remoteRawSocket]
     })
 
-    const subscriptions = new ChannelSubscriptions(
-      makeSocketService(),
-      router,
-      makeLogger(),
-      presence
-    )
+    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
 
     const result = await subscriptions.subscribe(socket, 'distributed/general')
     const presenceData = result.ack.presenceData as PresenceData | undefined
 
     assert.isTrue(result.ack.ok)
     assert.equal(presenceData?.count, 2)
-    assert.sameDeepMembers(
-      presenceData?.users.map((user) => ({ id: user.id, name: user.name })) ?? [],
-      [
-        { id: 'user-1', name: 'Ada' },
-        { id: 'user-2', name: 'Grace' },
-      ]
-    )
+    assert.sameDeepMembers(presenceData?.users.map((user) => ({ id: user.id, name: user.name })) ?? [], [
+      { id: 'user-1', name: 'Ada' },
+      { id: 'user-2', name: 'Grace' },
+    ])
   })
 
-  test('deduplicates presence and member hooks across sockets for the same user', async ({
-    assert,
-  }) => {
+  test('deduplicates presence and member hooks across sockets for the same user', async ({ assert }) => {
     class PresenceChannel extends BaseChannel {
       static pattern = 'multi-tab/:roomId'
       static options = { presence: true }
@@ -808,12 +765,7 @@ test.group('channel subscriptions', () => {
     const secondSocket = makeSocket('socket-2')
     secondSocket.user = { id: 'user-1', fullName: 'Ada from another tab' }
     const presence = new PresenceManager()
-    const subscriptions = new ChannelSubscriptions(
-      makeSocketService(),
-      router,
-      makeLogger(),
-      presence
-    )
+    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
 
     const [, second] = await Promise.all([
       subscriptions.subscribe(firstSocket, 'multi-tab/general'),
@@ -837,9 +789,7 @@ test.group('channel subscriptions', () => {
     assert.equal(PresenceChannel.leaves, 2)
   })
 
-  test('removes retained presence without recalculating member data on leave', async ({
-    assert,
-  }) => {
+  test('removes retained presence without recalculating member data on leave', async ({ assert }) => {
     class PresenceChannel extends BaseChannel {
       static pattern = 'stable-member/:roomId'
       static options = { presence: true }
@@ -868,12 +818,7 @@ test.group('channel subscriptions', () => {
     router.register(PresenceChannel as any)
     const socket = makeSocket()
     const presence = new PresenceManager()
-    const subscriptions = new ChannelSubscriptions(
-      makeSocketService(),
-      router,
-      makeLogger(),
-      presence
-    )
+    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
 
     await subscriptions.subscribe(socket, 'stable-member/general')
     await subscriptions.leave(socket, 'stable-member/general')
@@ -885,9 +830,7 @@ test.group('channel subscriptions', () => {
     assert.deepEqual(socket.raw.data, {})
   })
 
-  test('deduplicates distributed presence using the earliest connection metadata', async ({
-    assert,
-  }) => {
+  test('deduplicates distributed presence using the earliest connection metadata', async ({ assert }) => {
     const presence = new PresenceManager()
     const first = { id: 'socket-z', data: {} } as any
     const second = { id: 'socket-a', data: {} } as any
@@ -900,15 +843,9 @@ test.group('channel subscriptions', () => {
       data: { name: 'Second' },
     })
 
-    const presenceByChannel = first.data[PRESENCE_DATA_KEY] as Record<
-      string,
-      Record<string, unknown>
-    >
+    const presenceByChannel = first.data[PRESENCE_DATA_KEY] as Record<string, Record<string, unknown>>
     presenceByChannel['distributed/general'].joinedAt = new Date('2026-08-03T08:00:00.000Z')
-    const secondPresenceByChannel = second.data[PRESENCE_DATA_KEY] as Record<
-      string,
-      Record<string, unknown>
-    >
+    const secondPresenceByChannel = second.data[PRESENCE_DATA_KEY] as Record<string, Record<string, unknown>>
     secondPresenceByChannel['distributed/general'].joinedAt = new Date('2026-08-03T09:00:00.000Z')
     presence.setSocketFetcher(async () => [second, first])
 

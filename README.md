@@ -74,10 +74,7 @@ export default class ChatChannel extends BaseChannel<User, ServerEvents> {
   static pattern = 'chat/:roomId'
 
   @onMessage('chat:send')
-  async sendMessage(
-    socket: AuthenticatedSocket<User>,
-    payload: { text: string }
-  ): Promise<Message> {
+  async sendMessage(socket: AuthenticatedSocket<User>, payload: { text: string }): Promise<Message> {
     const message = { id: crypto.randomUUID(), text: payload.text }
 
     this.broadcastExcept(socket.id, 'chat:message', message)
@@ -358,8 +355,8 @@ injection too.
 
 ```ts
 import { inject } from '@adonisjs/core'
-import type { MiddlewareContext } from '@rlanz/socket/types'
 import RoomService from '#services/room_service'
+import type { MiddlewareContext } from '@rlanz/socket/types'
 
 type User = { id: string; name: string }
 
@@ -448,8 +445,8 @@ socket.to('chat/general').except(socketId).emit('chat:message', message)
 You can extract payload types from a generated registry without creating a channel.
 
 ```ts
-import type { ChannelBroadcastPayload, ChannelClientEventPayload } from '@rlanz/socket/client'
 import type { AppSocket } from '#generated/socket'
+import type { ChannelBroadcastPayload, ChannelClientEventPayload } from '@rlanz/socket/client'
 
 type IncomingMessage = ChannelBroadcastPayload<AppSocket, 'chat/:roomId', 'chat:message'>
 type OutgoingMessage = ChannelClientEventPayload<AppSocket, 'chat/:roomId', 'chat:send'>
@@ -610,8 +607,7 @@ import { createSocketHooks } from '@rlanz/socket/client/react'
 import type { AppSocket } from '#generated/socket'
 
 export const socket = new Socket<AppSocket>()
-export const { SocketProvider, useChannel, useChannelEvent, useSocketState } =
-  createSocketHooks<AppSocket>()
+export const { SocketProvider, useChannel, useChannelEvent, useSocketState } = createSocketHooks<AppSocket>()
 ```
 
 ```tsx
@@ -626,9 +622,7 @@ function App() {
 function Chat() {
   const channel = useChannel('chat/:roomId', { roomId: 'general' })
 
-  useChannelEvent('chat/:roomId', { roomId: 'general' }, 'chat:message', (message) =>
-    console.log(message.id)
-  )
+  useChannelEvent('chat/:roomId', { roomId: 'general' }, 'chat:message', (message) => console.log(message.id))
 
   return <button onClick={() => channel?.send('chat:send', { text: 'Hello' })}>Send</button>
 }
@@ -645,8 +639,7 @@ import { createSocketComposables } from '@rlanz/socket/client/vue'
 import type { AppSocket } from '#generated/socket'
 
 export const socket = new Socket<AppSocket>()
-export const { provideSocket, useChannel, useChannelEvent, useSocketState } =
-  createSocketComposables<AppSocket>()
+export const { provideSocket, useChannel, useChannelEvent, useSocketState } = createSocketComposables<AppSocket>()
 ```
 
 ```ts
@@ -933,8 +926,8 @@ import { SocketHealthCheck } from '@rlanz/socket/health_check'
 import { SocketInstrumentation } from '@rlanz/socket/otel'
 import socket from '@rlanz/socket/services/main'
 import { SocketFake } from '@rlanz/socket/testing'
-import type { AuthenticatedSocket, SocketConfig } from '@rlanz/socket/types'
 import type { PresenceData, SocketOptions } from '@rlanz/socket/client/types'
+import type { AuthenticatedSocket, SocketConfig } from '@rlanz/socket/types'
 ```
 
 Available entry points:

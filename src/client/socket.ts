@@ -1,7 +1,7 @@
+import { BindableChannelPattern } from '../bindable_channel_pattern.js'
+import { callClientHandler } from './callback.js'
 import { Channel } from './channel.js'
 import { ClientSocketSession } from './socket_session.js'
-import { callClientHandler } from './callback.js'
-import { BindableChannelPattern } from '../bindable_channel_pattern.js'
 import type {
   SocketOptions,
   ConnectionState,
@@ -17,27 +17,17 @@ export const resolveChannel = Symbol('resolveChannel')
 /**
  * Main Socket client.
  */
-type IsUntypedRegistry<Registry> = unknown extends Registry
-  ? true
-  : [Registry] extends [undefined]
-    ? true
-    : false
+type IsUntypedRegistry<Registry> = unknown extends Registry ? true : [Registry] extends [undefined] ? true : false
 
-type SocketChannelArgs<Registry> =
-  IsUntypedRegistry<Registry> extends true ? [name: string] : ChannelCallArgs<Registry>
+type SocketChannelArgs<Registry> = IsUntypedRegistry<Registry> extends true ? [name: string] : ChannelCallArgs<Registry>
 
 type ChannelResult<Registry, Pattern extends string> =
-  IsUntypedRegistry<Registry> extends true
-    ? Channel<ChannelContract>
-    : Channel<ChannelContractFor<Registry, Pattern>>
+  IsUntypedRegistry<Registry> extends true ? Channel<ChannelContract> : Channel<ChannelContractFor<Registry, Pattern>>
 
 type RuntimeChannelParameters = object
 
 /** Constructs a concrete channel name from a supported generated pattern. @internal */
-export function buildChannelName(
-  pattern: string,
-  parameters: RuntimeChannelParameters = {}
-): string {
+export function buildChannelName(pattern: string, parameters: RuntimeChannelParameters = {}): string {
   const bindablePattern = BindableChannelPattern.parse(pattern)
   if (!bindablePattern) {
     throw new Error(`Unsupported generated channel pattern: ${pattern}`)
@@ -110,9 +100,7 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
     this.#session.disconnect()
   }
 
-  channel<const Args extends SocketChannelArgs<Registry>>(
-    ...args: Args
-  ): ChannelResult<Registry, Args[0]> {
+  channel<const Args extends SocketChannelArgs<Registry>>(...args: Args): ChannelResult<Registry, Args[0]> {
     const [pattern, parameters] = args as [string, object?]
     const name = args.length > 1 ? buildChannelName(pattern, parameters) : pattern
     return this[resolveChannel](name) as ChannelResult<Registry, Args[0]>

@@ -1,5 +1,6 @@
-import type { Channel } from './channel.js'
+import { callClientHandler } from './callback.js'
 import { buildChannelName, resolveChannel, type Socket } from './socket.js'
+import type { Channel } from './channel.js'
 import type {
   ChannelCallArgs,
   ChannelContract,
@@ -8,11 +9,9 @@ import type {
   ChannelPattern,
   EventHandler,
 } from './types.js'
-import { callClientHandler } from './callback.js'
 
 type AnySocket = Socket<any>
-type ServerEvents<Contract> =
-  Contract extends ChannelContract<unknown, infer Events> ? Events : unknown
+type ServerEvents<Contract> = Contract extends ChannelContract<unknown, infer Events> ? Events : unknown
 
 type FrameworkChannelMember<Registry, Pattern extends string> =
   ChannelContractFor<Registry, Pattern> extends infer Contract
@@ -21,17 +20,12 @@ type FrameworkChannelMember<Registry, Pattern extends string> =
       : Channel<Contract>
     : never
 
-export type FrameworkChannel<Registry, Pattern extends string> = FrameworkChannelMember<
-  Registry,
-  Pattern
->
+export type FrameworkChannel<Registry, Pattern extends string> = FrameworkChannelMember<Registry, Pattern>
 
 export type FrameworkChannelPattern<Registry> = ChannelPattern<Registry>
 /** Patterns of channels declared without parameters. */
 export type FrameworkStaticChannelPattern<Registry> = {
-  [Pattern in ChannelPattern<Registry>]: ChannelParameters<Registry, Pattern> extends undefined
-    ? Pattern
-    : never
+  [Pattern in ChannelPattern<Registry>]: ChannelParameters<Registry, Pattern> extends undefined ? Pattern : never
 }[ChannelPattern<Registry>]
 /** Patterns of channels declared with parameters. */
 export type FrameworkParameterizedChannelPattern<Registry> = Exclude<
@@ -39,21 +33,21 @@ export type FrameworkParameterizedChannelPattern<Registry> = Exclude<
   FrameworkStaticChannelPattern<Registry>
 >
 export type FrameworkChannelCallArgs<Registry> = ChannelCallArgs<Registry>
-export type FrameworkChannelParameters<
+export type FrameworkChannelParameters<Registry, Pattern extends ChannelPattern<Registry>> = ChannelParameters<
   Registry,
-  Pattern extends ChannelPattern<Registry>,
-> = ChannelParameters<Registry, Pattern>
+  Pattern
+>
 
 export function createChannelCallArgs<Registry>(
   pattern: ChannelPattern<Registry>,
-  parameters?: object
+  parameters?: object,
 ): ChannelCallArgs<Registry> {
   return (parameters === undefined ? [pattern] : [pattern, parameters]) as ChannelCallArgs<Registry>
 }
 
 /** Resolves the shared positional arguments accepted by framework channel-event helpers. @internal */
 export function resolveChannelEventArgs<ParameterInput, Event extends string, Payload>(
-  args: readonly unknown[]
+  args: readonly unknown[],
 ): {
   parameterInput: ParameterInput | undefined
   event: Event

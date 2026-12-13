@@ -74,7 +74,7 @@ test.group('protocol reply', () => {
         type: 'ack',
         ok: true,
         data: { presenceData },
-      }
+      },
     )
   })
 })

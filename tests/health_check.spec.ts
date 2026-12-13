@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
-import { test } from '@japa/runner'
 import { HealthChecks } from '@adonisjs/core/health'
+import { test } from '@japa/runner'
 import { ChannelRouter } from '../src/channel_router.js'
 import { SocketHealthCheck } from '../src/health_check.js'
 import { SocketService } from './helpers/socket_service.js'

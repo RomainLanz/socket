@@ -50,15 +50,15 @@ test.group('socket fake', () => {
 
     assert.instanceOf(
       capture(() => fake.assertBroadcasted('deploy:started')),
-      AssertionError
+      AssertionError,
     )
     assert.instanceOf(
       capture(() => fake.assertNotBroadcasted('maintenance', { data: { active: true } })),
-      AssertionError
+      AssertionError,
     )
     assert.instanceOf(
       capture(() => fake.assertCount(0)),
-      AssertionError
+      AssertionError,
     )
   })
 

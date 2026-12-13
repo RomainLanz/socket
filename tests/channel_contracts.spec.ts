@@ -28,10 +28,7 @@ class ChatChannel extends BaseChannel<unknown, ChatServerEvents> {
   static pattern = 'chat/:roomId'
 
   @onMessage('chat:send')
-  async sendMessage(
-    _socket: AuthenticatedSocket<unknown>,
-    _data: { body: string }
-  ): Promise<Acknowledgement> {
+  async sendMessage(_socket: AuthenticatedSocket<unknown>, _data: { body: string }): Promise<Acknowledgement> {
     return { accepted: true }
   }
 
@@ -69,10 +66,7 @@ class DecoratedChannel extends BaseChannel {
   static pattern = 'counter'
 
   @onMessage('counter:increment')
-  async increment(
-    _socket: AuthenticatedSocket<unknown>,
-    data: { amount: number }
-  ): Promise<{ total: number }> {
+  async increment(_socket: AuthenticatedSocket<unknown>, data: { amount: number }): Promise<{ total: number }> {
     return { total: data.amount }
   }
 
@@ -82,10 +76,7 @@ class DecoratedChannel extends BaseChannel {
   }
 
   @onMessage('counter:preview')
-  preview(
-    _socket: AuthenticatedSocket<unknown>,
-    data?: { amount: number }
-  ): { amount: number } | undefined {
+  preview(_socket: AuthenticatedSocket<unknown>, data?: { amount: number }): { amount: number } | undefined {
     return data
   }
 }
@@ -160,11 +151,9 @@ const chatBroadcastPayload: ChannelBroadcastPayload<AppSocket, 'chat/:roomId', '
 // @ts-expect-error generated dynamic parameter names are enforced
 const invalidChatParameters: ChannelParameters<AppSocket, 'chat/:roomId'> = { room: 'general' }
 // @ts-expect-error broadcast payloads are inferred from the dynamic channel contract
-const invalidChatBroadcastPayload: ChannelBroadcastPayload<
-  AppSocket,
-  'chat/:roomId',
-  'chat:message'
-> = { body: 'Hello' }
+const invalidChatBroadcastPayload: ChannelBroadcastPayload<AppSocket, 'chat/:roomId', 'chat:message'> = {
+  body: 'Hello',
+}
 void [
   missingPatternIsRejected,
   dynamicPatternIsRejected,
@@ -233,10 +222,7 @@ function assertUntypedClient(dynamicName: string) {
   channel.listen('anything', () => {})
 }
 
-function assertCorrelatedPatternTypes(
-  socket: Socket<AppSocket>,
-  pattern: 'client-only' | 'chat/:roomId'
-) {
+function assertCorrelatedPatternTypes(socket: Socket<AppSocket>, pattern: 'client-only' | 'chat/:roomId') {
   // @ts-expect-error a static/dynamic union must be narrowed before parameters can be chosen safely
   socket.channel(pattern)
   // @ts-expect-error parameters cannot be paired with a pattern that might select a static channel
@@ -263,7 +249,7 @@ test.group('channel contracts', () => {
   test('rejects unknown channel events', async ({ assert }) => {
     await assert.rejects(
       () => new ChatChannel().$handleMessage({} as AuthenticatedSocket, 'chat:unknown', undefined),
-      'Unknown channel event: chat:unknown'
+      'Unknown channel event: chat:unknown',
     )
   })
 
@@ -276,14 +262,12 @@ test.group('channel contracts', () => {
     for (const event of ['valueOf', 'constructor', 'toString', 'hasOwnProperty', '__proto__']) {
       await assert.rejects(
         () => new SecretChannel().$handleMessage({} as AuthenticatedSocket, event, undefined),
-        `Unknown channel event: ${event}`
+        `Unknown channel event: ${event}`,
       )
     }
   })
 
-  test('dispatches handlers explicitly named after Object.prototype members', async ({
-    assert,
-  }) => {
+  test('dispatches handlers explicitly named after Object.prototype members', async ({ assert }) => {
     class NamedChannel extends BaseChannel {
       static pattern = 'named'
 
@@ -293,18 +277,12 @@ test.group('channel contracts', () => {
       }
     }
 
-    const result = await new NamedChannel().$handleMessage(
-      {} as AuthenticatedSocket,
-      'toString',
-      undefined
-    )
+    const result = await new NamedChannel().$handleMessage({} as AuthenticatedSocket, 'toString', undefined)
 
     assert.equal(result, 'described')
   })
 
-  test('dispatches inherited handlers and lets child handlers override them', async ({
-    assert,
-  }) => {
+  test('dispatches inherited handlers and lets child handlers override them', async ({ assert }) => {
     class ParentChannel extends BaseChannel {
       static pattern = 'parent'
 
@@ -352,10 +330,7 @@ test.group('channel contracts', () => {
   })
 
   test('constructs an internal channel with an explicit contract', ({ assert }) => {
-    const channel = new Channel<ChannelContractFor<AppSocket, 'chat/:roomId'>>(
-      'chat/general',
-      {} as ChannelTransport
-    )
+    const channel = new Channel<ChannelContractFor<AppSocket, 'chat/:roomId'>>('chat/general', {} as ChannelTransport)
     assert.equal(channel.name, 'chat/general')
   })
 })

@@ -23,7 +23,7 @@ type UnauthenticatedSocketConfig = Omit<SocketConfig<unknown>, 'websocket'> & {
 }
 
 export function defineConfig<Authenticate extends SocketAuthenticationHandler>(
-  config: AuthenticatedSocketConfig<Authenticate>
+  config: AuthenticatedSocketConfig<Authenticate>,
 ): SocketConfig<AuthenticatedUserOf<Authenticate>>
 export function defineConfig(config: UnauthenticatedSocketConfig): SocketConfig<unknown>
 export function defineConfig(config: unknown): unknown {

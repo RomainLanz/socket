@@ -17,7 +17,7 @@ type BindableChannelSegment =
 function isUnsupportedParameter(
   segment: { readonly name: string; readonly suffix: string; readonly optional: boolean },
   final: boolean,
-  parameterNames: ReadonlySet<string>
+  parameterNames: ReadonlySet<string>,
 ): boolean {
   return (
     segment.suffix !== '' ||
@@ -49,8 +49,7 @@ export class BindableChannelPattern extends ChannelPatternSyntax {
     // Reject syntax that does not map to one complete segment per slash.
     if (
       this.canonicalPattern !== '/' &&
-      (this.segments.length === 0 ||
-        this.segments.length !== this.canonicalPattern.split('/').length)
+      (this.segments.length === 0 || this.segments.length !== this.canonicalPattern.split('/').length)
     ) {
       bindable = false
     }

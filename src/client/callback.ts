@@ -2,9 +2,7 @@ type Callable = (...args: never[]) => unknown
 
 export function reportClientError(error: unknown): void {
   try {
-    const reportError = (
-      globalThis as typeof globalThis & { reportError?: (error: unknown) => void }
-    ).reportError
+    const reportError = (globalThis as typeof globalThis & { reportError?: (error: unknown) => void }).reportError
 
     if (typeof reportError === 'function') {
       reportError(error)

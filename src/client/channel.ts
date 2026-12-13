@@ -1,3 +1,5 @@
+import { callClientHandler } from './callback.js'
+import { ClientPresenceSnapshot } from './presence_snapshot.js'
 import type {
   SocketClientTransport,
   SubscribeOptions,
@@ -9,8 +11,6 @@ import type {
   ChannelAck,
   ChannelContract,
 } from './types.js'
-import { callClientHandler } from './callback.js'
-import { ClientPresenceSnapshot } from './presence_snapshot.js'
 
 const CLIENT_EVENT_PREFIX = 'client:'
 
@@ -41,7 +41,7 @@ export interface ChannelTransport extends SocketClientTransport {
     message: { type: 'subscribe'; channel: string },
     timeout: number,
     resolve: (response: SubscribeResult) => void,
-    reject: (error: Error) => void
+    reject: (error: Error) => void,
   ): void
 }
 
@@ -185,12 +185,12 @@ export class Channel<Contract> {
   listen<T = unknown>(
     this: IsUnknown<ServerMap<Contract>> extends true ? Channel<Contract> : never,
     event: string,
-    handler: EventHandler<T>
+    handler: EventHandler<T>,
   ): this
   listen<Event extends StringKey<ServerMap<Contract>>>(
     this: Channel<Contract>,
     event: Event,
-    handler: EventHandler<ServerMap<Contract>[Event]>
+    handler: EventHandler<ServerMap<Contract>[Event]>,
   ): this
   listen(event: string, handler: EventHandler<any>): this {
     const handlers = this.#eventHandlers.get(event) ?? new Set<Callable>()
@@ -205,12 +205,12 @@ export class Channel<Contract> {
   stopListening<T = unknown>(
     this: IsUnknown<ServerMap<Contract>> extends true ? Channel<Contract> : never,
     event: string,
-    handler?: EventHandler<T>
+    handler?: EventHandler<T>,
   ): this
   stopListening<Event extends StringKey<ServerMap<Contract>>>(
     this: Channel<Contract>,
     event: Event,
-    handler?: EventHandler<ServerMap<Contract>[Event]>
+    handler?: EventHandler<ServerMap<Contract>[Event]>,
   ): this
   stopListening(event: string, handler?: EventHandler<any>): this {
     if (handler) {
@@ -239,8 +239,7 @@ export class Channel<Contract> {
    * Listens for a client event whispered by another channel member.
    */
   listenForWhisper<T = unknown>(event: string, handler: EventHandler<T>): this {
-    const handlers =
-      this.#eventHandlers.get(`${CLIENT_EVENT_PREFIX}${event}`) ?? new Set<Callable>()
+    const handlers = this.#eventHandlers.get(`${CLIENT_EVENT_PREFIX}${event}`) ?? new Set<Callable>()
     handlers.add(handler)
     this.#eventHandlers.set(`${CLIENT_EVENT_PREFIX}${event}`, handlers)
     return this
@@ -267,7 +266,7 @@ export class Channel<Contract> {
   async subscribe(options: SubscribeOptions = {}): Promise<this> {
     if (this.#evicted) {
       throw new Error(
-        `Channel "${this.name}" was released by socket.disconnect(). Use socket.channel() to get a new instance`
+        `Channel "${this.name}" was released by socket.disconnect(). Use socket.channel() to get a new instance`,
       )
     }
 
@@ -281,9 +280,7 @@ export class Channel<Contract> {
     release: () => Promise<void>
   } {
     this.#managedSubscriptions++
-    const ready = this.#transport.connected
-      ? this.#ensureSubscribed(options)
-      : Promise.resolve(this)
+    const ready = this.#transport.connected ? this.#ensureSubscribed(options) : Promise.resolve(this)
     let released = false
 
     return {
@@ -345,9 +342,7 @@ export class Channel<Contract> {
       this.#remoteSynchronization = { status: 'waitingForReconnect' }
       this.#resetConnectionState()
       synchronization.pending.reject(new Error(`Subscribe timeout for channel: ${this.name}`))
-      void this.#transport
-        .sendRequest({ type: 'unsubscribe', channel: this.name }, timeout)
-        .catch(() => {})
+      void this.#transport.sendRequest({ type: 'unsubscribe', channel: this.name }, timeout).catch(() => {})
     }, timeout)
 
     this.#transport.request(
@@ -365,10 +360,7 @@ export class Channel<Contract> {
         }
 
         this.#remoteSynchronization = { status: 'active' }
-        const presence = ClientPresenceSnapshot.fromTransport(
-          response.data?.presenceData,
-          this.name
-        )
+        const presence = ClientPresenceSnapshot.fromTransport(response.data?.presenceData, this.name)
         if (presence) this.#handleInitialPresence(presence)
         synchronization.pending.resolve(this)
       },
@@ -380,7 +372,7 @@ export class Channel<Contract> {
           : { status: 'waitingForReconnect' }
         this.#resetConnectionState()
         synchronization.pending.reject(error)
-      }
+      },
     )
 
     await deferred.promise
@@ -468,9 +460,7 @@ export class Channel<Contract> {
     const pending = deferred.promise
     void pending.finally(() => {
       if (this.#remoteSynchronization !== synchronization) return
-      terminalSynchronization = remoteMayRemain
-        ? { status: 'remoteSubscriptionUncertain' }
-        : { status: 'idle' }
+      terminalSynchronization = remoteMayRemain ? { status: 'remoteSubscriptionUncertain' } : { status: 'idle' }
       this.#remoteSynchronization = terminalSynchronization
       this.#resetConnectionState()
       this.#detachTransportListeners()
@@ -485,14 +475,12 @@ export class Channel<Contract> {
   send<T = unknown>(
     this: IsUnknown<ClientMap<Contract>> extends true ? Channel<Contract> : never,
     event: string,
-    data?: T
+    data?: T,
   ): this
   send<Event extends StringKey<ClientMap<Contract>>>(
     this: Channel<Contract>,
     event: Event,
-    ...[data]: ClientMap<Contract>[Event] extends { payload: infer Payload }
-      ? EventDataArgs<Payload>
-      : never
+    ...[data]: ClientMap<Contract>[Event] extends { payload: infer Payload } ? EventDataArgs<Payload> : never
   ): this
   send(event: string, data?: unknown): this {
     if (!this.active) {
@@ -531,17 +519,13 @@ export class Channel<Contract> {
   sendWithAck<T = unknown, Result = unknown>(
     this: IsUnknown<ClientMap<Contract>> extends true ? Channel<Contract> : never,
     event: string,
-    data?: T
+    data?: T,
   ): Promise<Result>
   sendWithAck<Event extends StringKey<ClientMap<Contract>>>(
     this: Channel<Contract>,
     event: Event,
-    ...[data]: ClientMap<Contract>[Event] extends { payload: infer Payload }
-      ? EventDataArgs<Payload>
-      : never
-  ): Promise<
-    ClientMap<Contract>[Event] extends { ack: infer Acknowledgement } ? Acknowledgement : unknown
-  >
+    ...[data]: ClientMap<Contract>[Event] extends { payload: infer Payload } ? EventDataArgs<Payload> : never
+  ): Promise<ClientMap<Contract>[Event] extends { ack: infer Acknowledgement } ? Acknowledgement : unknown>
   async sendWithAck(event: string, data?: unknown): Promise<unknown> {
     if (!this.active) {
       throw new Error(`Cannot send to channel ${this.name}: not subscribed`)

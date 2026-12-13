@@ -7,9 +7,7 @@ import {
   type Span,
   type UpDownCounter,
 } from '@opentelemetry/api'
-import type { TracingChannelSubscribers } from 'node:diagnostics_channel'
 import { InstrumentationBase } from '@opentelemetry/instrumentation'
-import type { InstrumentationConfig } from '@opentelemetry/instrumentation'
 import packageJson from '../package.json' with { type: 'json' }
 import {
   broadcastChannel,
@@ -28,6 +26,8 @@ import type {
   SocketSubscribeMessage,
   SocketUnsubscribeMessage,
 } from './types/tracing_channels.js'
+import type { InstrumentationConfig } from '@opentelemetry/instrumentation'
+import type { TracingChannelSubscribers } from 'node:diagnostics_channel'
 
 export interface SocketInstrumentationConfig extends InstrumentationConfig {
   /**
@@ -88,20 +88,18 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     this.#subscriptionCounter = this.meter.createCounter('rlanz_socket_subscriptions_total', {
       description: 'Total number of successful channel subscriptions',
     })
-    this.#activeSubscriptions = this.meter.createUpDownCounter(
-      'rlanz_socket_subscriptions_active',
-      { description: 'Number of currently active channel subscriptions' }
-    )
+    this.#activeSubscriptions = this.meter.createUpDownCounter('rlanz_socket_subscriptions_active', {
+      description: 'Number of currently active channel subscriptions',
+    })
     this.#messageCounter = this.meter.createCounter('rlanz_socket_messages_total', {
       description: 'Total number of channel messages received from clients',
     })
     this.#broadcastCounter = this.meter.createCounter('rlanz_socket_broadcasts_total', {
       description: 'Total number of broadcast operations',
     })
-    this.#broadcastDeliveryCounter = this.meter.createCounter(
-      'rlanz_socket_broadcast_deliveries_total',
-      { description: 'Total number of socket deliveries made by broadcast operations' }
-    )
+    this.#broadcastDeliveryCounter = this.meter.createCounter('rlanz_socket_broadcast_deliveries_total', {
+      description: 'Total number of socket deliveries made by broadcast operations',
+    })
   }
 
   enable() {
@@ -224,12 +222,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     this.spans = new WeakMap()
   }
 
-  #startSpan(
-    message: object,
-    name: string,
-    kind: SpanKind,
-    attributes: Record<string, AttributeValue> = {}
-  ) {
+  #startSpan(message: object, name: string, kind: SpanKind, attributes: Record<string, AttributeValue> = {}) {
     const span = this.tracer.startSpan(name, {
       kind,
       attributes: {
@@ -310,9 +303,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
 
     this.#endSpan(message, {
       ...attributes,
-      ...(message.delivered !== undefined
-        ? { 'socket.broadcast.delivered': message.delivered }
-        : {}),
+      ...(message.delivered !== undefined ? { 'socket.broadcast.delivered': message.delivered } : {}),
     })
   }
 
@@ -333,7 +324,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
 
   #endSpanWithOutcome(
     message: SocketSubscribeMessage | SocketUnsubscribeMessage | SocketChannelMessage,
-    attributes: Record<string, AttributeValue>
+    attributes: Record<string, AttributeValue>,
   ) {
     this.#endSpan(message, attributes, message)
   }
@@ -341,7 +332,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
   #endSpan(
     message: object,
     attributes: Record<string, AttributeValue> = {},
-    outcome?: { ok?: boolean; error?: string }
+    outcome?: { ok?: boolean; error?: string },
   ) {
     const span = this.spans.get(message)
     if (!span) return

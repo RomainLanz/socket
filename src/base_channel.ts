@@ -1,3 +1,5 @@
+import { getDecoratedChannelHandlers } from './decorators.js'
+import type { PresenceManager } from './presence_manager.js'
 import type {
   AuthenticatedSocket,
   ChannelOptions,
@@ -8,8 +10,6 @@ import type {
   MiddlewareContext,
   MiddlewareFn,
 } from './types.js'
-import type { PresenceManager } from './presence_manager.js'
-import { getDecoratedChannelHandlers } from './decorators.js'
 
 interface ChannelBroadcaster {
   to(channel: string): {
@@ -23,7 +23,7 @@ interface ChannelBroadcaster {
 export type ChannelMiddlewareRunner = <User>(
   middleware: MiddlewareConstructor<User>,
   ctx: MiddlewareContext<User>,
-  next: () => Promise<void>
+  next: () => Promise<void>,
 ) => Promise<void>
 
 export type ChannelMiddlewareRunnerFactory = () => ChannelMiddlewareRunner
@@ -132,7 +132,7 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
     socket: ChannelBroadcaster,
     channelName: string,
     params: Record<string, string>,
-    presence?: PresenceManager
+    presence?: PresenceManager,
   ): void {
     this.socket = socket
     this.channelName = channelName
@@ -145,10 +145,7 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
   /**
    * Emits to every channel member.
    */
-  protected broadcast<K extends keyof ServerEvents & string>(
-    event: K,
-    data: ServerEvents[K]
-  ): void {
+  protected broadcast<K extends keyof ServerEvents & string>(event: K, data: ServerEvents[K]): void {
     this.socket.to(this.channelName).emit(event, data)
   }
 
@@ -158,7 +155,7 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
   protected broadcastExcept<K extends keyof ServerEvents & string>(
     socketId: string,
     event: K,
-    data: ServerEvents[K]
+    data: ServerEvents[K],
   ): void {
     this.socket.to(this.channelName).except(socketId).emit(event, data)
   }
@@ -170,7 +167,7 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
    */
   async $runMiddlewares(
     ctx: MiddlewareContext<User>,
-    runClassMiddleware: ChannelMiddlewareRunner = runMiddlewareWithoutContainer
+    runClassMiddleware: ChannelMiddlewareRunner = runMiddlewareWithoutContainer,
   ): Promise<void> {
     const middlewares = (this.constructor as typeof BaseChannel).middlewares || []
 
@@ -218,30 +215,18 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
   /**
    * Hook called when a member joins a presence channel.
    */
-  onMemberJoin?(
-    socket: AuthenticatedSocket<User>,
-    member: PresenceMember,
-    ...params: string[]
-  ): Promise<void>
+  onMemberJoin?(socket: AuthenticatedSocket<User>, member: PresenceMember, ...params: string[]): Promise<void>
 
   /**
    * Hook called when a member leaves a presence channel.
    */
-  onMemberLeave?(
-    socket: AuthenticatedSocket<User>,
-    member: PresenceMember,
-    ...params: string[]
-  ): Promise<void>
+  onMemberLeave?(socket: AuthenticatedSocket<User>, member: PresenceMember, ...params: string[]): Promise<void>
 
   /**
    * Dispatches a message to the matching handler.
    * Called by SocketService. Do not override.
    */
-  async $handleMessage(
-    socket: AuthenticatedSocket<User>,
-    event: string,
-    data: unknown
-  ): Promise<unknown> {
+  async $handleMessage(socket: AuthenticatedSocket<User>, event: string, data: unknown): Promise<unknown> {
     const handlers = getDecoratedChannelHandlers<User>(this)
     const handler = handlers[event]
 

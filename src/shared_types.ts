@@ -26,14 +26,10 @@ export interface ChannelMessage {
 /**
  * Channel handler acknowledgement response.
  */
-export type ChannelAck<T = unknown> =
-  | { ok: true; data?: T; error?: never }
-  | { ok: false; error: string; data?: never }
+export type ChannelAck<T = unknown> = { ok: true; data?: T; error?: never } | { ok: false; error: string; data?: never }
 
 /** Extracts the server-to-client event map declared by a channel instance. */
-export type ChannelServerEventsOf<T> = T extends { readonly $serverEvents: infer Events }
-  ? Events
-  : unknown
+export type ChannelServerEventsOf<T> = T extends { readonly $serverEvents: infer Events } ? Events : unknown
 
 /**
  * Client-to-server JSON protocol messages.

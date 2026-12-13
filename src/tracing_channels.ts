@@ -1,5 +1,4 @@
 import diagnostics_channel from 'node:diagnostics_channel'
-import type { TracingChannel } from 'node:diagnostics_channel'
 import type {
   SocketBroadcastMessage,
   SocketChannelMessage,
@@ -8,6 +7,7 @@ import type {
   SocketSubscribeMessage,
   SocketUnsubscribeMessage,
 } from './types/tracing_channels.js'
+import type { TracingChannel } from 'node:diagnostics_channel'
 
 type OperationRunner = <Result>(operation: () => Result) => Result
 
@@ -17,9 +17,7 @@ export function setTracingOperationRunner(message: object, runner: OperationRunn
   operationRunners.set(message, runner)
 }
 
-function createTracingChannel<Context extends object>(
-  name: string
-): TracingChannel<Context, Context> {
+function createTracingChannel<Context extends object>(name: string): TracingChannel<Context, Context> {
   const channel = diagnostics_channel.tracingChannel<Context, Context>(name)
 
   return {
@@ -37,9 +35,7 @@ function createTracingChannel<Context extends object>(
       try {
         return channel.traceSync(() => {
           const runner = operationRunners.get(message)
-          return runner
-            ? runner(() => Reflect.apply(fn, thisArg, args))
-            : Reflect.apply(fn, thisArg, args)
+          return runner ? runner(() => Reflect.apply(fn, thisArg, args)) : Reflect.apply(fn, thisArg, args)
         }, message)
       } finally {
         operationRunners.delete(message)
@@ -49,9 +45,7 @@ function createTracingChannel<Context extends object>(
       try {
         return await channel.tracePromise(() => {
           const runner = operationRunners.get(message)
-          return runner
-            ? runner(() => Reflect.apply(fn, thisArg, args))
-            : Reflect.apply(fn, thisArg, args)
+          return runner ? runner(() => Reflect.apply(fn, thisArg, args)) : Reflect.apply(fn, thisArg, args)
         }, message)
       } finally {
         operationRunners.delete(message)
@@ -63,18 +57,12 @@ function createTracingChannel<Context extends object>(
 
 export const connectChannel = createTracingChannel<SocketConnectMessage>('rlanz.socket.connect')
 
-export const disconnectChannel =
-  createTracingChannel<SocketDisconnectMessage>('rlanz.socket.disconnect')
+export const disconnectChannel = createTracingChannel<SocketDisconnectMessage>('rlanz.socket.disconnect')
 
-export const subscribeChannel =
-  createTracingChannel<SocketSubscribeMessage>('rlanz.socket.subscribe')
+export const subscribeChannel = createTracingChannel<SocketSubscribeMessage>('rlanz.socket.subscribe')
 
-export const unsubscribeChannel = createTracingChannel<SocketUnsubscribeMessage>(
-  'rlanz.socket.unsubscribe'
-)
+export const unsubscribeChannel = createTracingChannel<SocketUnsubscribeMessage>('rlanz.socket.unsubscribe')
 
-export const channelMessageChannel =
-  createTracingChannel<SocketChannelMessage>('rlanz.socket.message')
+export const channelMessageChannel = createTracingChannel<SocketChannelMessage>('rlanz.socket.message')
 
-export const broadcastChannel =
-  createTracingChannel<SocketBroadcastMessage>('rlanz.socket.broadcast')
+export const broadcastChannel = createTracingChannel<SocketBroadcastMessage>('rlanz.socket.broadcast')

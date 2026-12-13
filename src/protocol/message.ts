@@ -1,9 +1,5 @@
-import type {
-  ChannelMessage,
-  ClientProtocolMessage,
-  ServerProtocolMessage,
-} from '../shared_types.js'
 import { Reply } from './reply.js'
+import type { ChannelMessage, ClientProtocolMessage, ServerProtocolMessage } from '../shared_types.js'
 
 type ClientMessageType = ClientProtocolMessage['type']
 
@@ -90,7 +86,7 @@ export class SubscribeMessage extends Message {
 
   constructor(
     readonly id: string | undefined,
-    readonly channel: string
+    readonly channel: string,
   ) {
     super()
   }
@@ -102,7 +98,7 @@ export class UnsubscribeMessage extends Message {
 
   constructor(
     readonly id: string | undefined,
-    readonly channel: string
+    readonly channel: string,
   ) {
     super()
   }
@@ -116,7 +112,7 @@ export class ChannelProtocolMessage extends Message {
     readonly type: 'message' | 'whisper',
     readonly channel: string,
     readonly event: string,
-    readonly data: unknown
+    readonly data: unknown,
   ) {
     super()
   }
@@ -139,10 +135,6 @@ export type TransportMessage =
 
 function isClientMessageType(value: unknown): value is ClientMessageType {
   return (
-    value === 'ping' ||
-    value === 'subscribe' ||
-    value === 'unsubscribe' ||
-    value === 'message' ||
-    value === 'whisper'
+    value === 'ping' || value === 'subscribe' || value === 'unsubscribe' || value === 'message' || value === 'whisper'
   )
 }

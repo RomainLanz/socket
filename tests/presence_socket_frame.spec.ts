@@ -3,9 +3,7 @@ import { PRESENCE_DATA_KEY, type PresenceSocket } from '../src/presence_manager.
 import { PresenceSocketFrame } from '../src/presence_socket_frame.js'
 
 test.group('PresenceSocketFrame', () => {
-  test('serializes and restores presence dates and custom fields without requiring name', ({
-    assert,
-  }) => {
+  test('serializes and restores presence dates and custom fields without requiring name', ({ assert }) => {
     const socket: PresenceSocket = {
       id: 'socket-1',
       data: {
@@ -50,7 +48,7 @@ test.group('PresenceSocketFrame', () => {
             chat: { id: 'user-1', joinedAt: 'not-a-date' },
           },
         },
-      })
+      }),
     )
     assert.isNull(PresenceSocketFrame.fromTransport({ id: 'socket-1', data: [] }))
   })

@@ -1,18 +1,18 @@
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { Socket as NetSocket } from 'node:net'
-import { randomBytes, randomUUID } from 'node:crypto'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
-import { test } from '@japa/runner'
 import { memory } from '@boringnode/bus/transports/memory'
+import { test } from '@japa/runner'
 import { WebSocket } from 'ws'
 import { BaseChannel, SocketResponseError } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
 import { onMessage } from '../src/decorators.js'
 import { PresenceManager } from '../src/presence_manager.js'
-import { SocketService } from './helpers/socket_service.js'
 import { SERVER_DISCONNECT_CODE, SERVICE_RESTART_CODE } from '../src/shared_types.js'
 import { broadcastChannel } from '../src/tracing_channels.js'
+import { SocketService } from './helpers/socket_service.js'
 import type { SocketTransportConfig } from '../src/socket_bus.js'
 import type { SocketConfig } from '../src/types.js'
 import type { SocketBroadcastMessage } from '../src/types/tracing_channels.js'
@@ -117,7 +117,7 @@ async function upgradeRawWebSocket(port: number, path = '/socket', headers: stri
       ...headers,
       '',
       '',
-    ].join('\r\n')
+    ].join('\r\n'),
   )
 
   const response = await new Promise<string>((resolve, reject) => {
@@ -157,7 +157,7 @@ async function connectRawWebSocket(port: number): Promise<NetSocket> {
 
 async function assertUpgradeRejectedByAuthentication(
   assert: { isTrue(value: boolean): void; equal(actual: unknown, expected: unknown): void },
-  authenticate: SocketAuthenticate
+  authenticate: SocketAuthenticate,
 ): Promise<void> {
   const httpServer = createServer()
   const socket = new SocketService()
@@ -187,7 +187,7 @@ function listenForEvents(client: WebSocket, event: string, received: unknown[]):
 
 async function sendAndWaitForAck(
   client: WebSocket,
-  message: Record<string, unknown>
+  message: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const id = randomUUID()
 
@@ -217,7 +217,7 @@ async function sendAndWaitForAck(
 async function waitForFrame(
   client: WebSocket,
   predicate: (frame: Record<string, unknown>) => boolean,
-  timeout = 1000
+  timeout = 1000,
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const timeoutId = setTimeout(() => {
@@ -241,10 +241,7 @@ async function waitForFrame(
   })
 }
 
-async function waitForClose(
-  client: WebSocket,
-  timeout = 1000
-): Promise<{ code: number; reason: string }> {
+async function waitForClose(client: WebSocket, timeout = 1000): Promise<{ code: number; reason: string }> {
   return new Promise((resolve, reject) => {
     const timeoutId = setTimeout(() => {
       client.off('close', onClose)
@@ -391,10 +388,7 @@ test.group('socket service', () => {
     const router = new ChannelRouter()
     const logger = makeLogger()
 
-    await Promise.all([
-      socket.boot(httpServer, {}, router, logger),
-      socket.boot(httpServer, {}, router, logger),
-    ])
+    await Promise.all([socket.boot(httpServer, {}, router, logger), socket.boot(httpServer, {}, router, logger)])
 
     assert.equal(httpServer.listenerCount('upgrade'), 1)
 
@@ -424,12 +418,7 @@ test.group('socket service', () => {
     }
     const httpServer = createServer()
     const socket = new SocketService()
-    const boot = socket.boot(
-      httpServer,
-      { transport: { driver: driver as any } },
-      new ChannelRouter(),
-      makeLogger()
-    )
+    const boot = socket.boot(httpServer, { transport: { driver: driver as any } }, new ChannelRouter(), makeLogger())
     await startEntered.promise
 
     const close = socket.close()
@@ -441,9 +430,7 @@ test.group('socket service', () => {
     assert.equal(socket.connectionsCount, 0)
   })
 
-  test('forces cleanup when boot does not finish before the shutdown deadline', async ({
-    assert,
-  }) => {
+  test('forces cleanup when boot does not finish before the shutdown deadline', async ({ assert }) => {
     const startEntered = Promise.withResolvers<void>()
     const driver = () => {
       const transport = {
@@ -471,7 +458,7 @@ test.group('socket service', () => {
           transport: { driver: driver as any },
         },
         new ChannelRouter(),
-        makeLogger()
+        makeLogger(),
       )
       .catch(() => {})
     await startEntered.promise
@@ -485,9 +472,7 @@ test.group('socket service', () => {
     await closeHttpServer(httpServer)
   })
 
-  test('closes a stale transport that finishes booting after forced shutdown', async ({
-    assert,
-  }) => {
+  test('closes a stale transport that finishes booting after forced shutdown', async ({ assert }) => {
     const startEntered = Promise.withResolvers<void>()
     const releaseStart = Promise.withResolvers<void>()
     let transportActive = false
@@ -522,7 +507,7 @@ test.group('socket service', () => {
           transport: { driver: driver as any },
         },
         new ChannelRouter(),
-        makeLogger()
+        makeLogger(),
       )
       .catch(() => {})
     await startEntered.promise
@@ -557,7 +542,7 @@ test.group('socket service', () => {
     assert.strictEqual(socket.server, server)
     await assert.rejects(
       () => socket.boot(httpServer, {}, router, logger),
-      'Socket service must be closed before rebooting'
+      'Socket service must be closed before rebooting',
     )
     assert.equal(httpServer.listenerCount('upgrade'), 1)
 
@@ -588,12 +573,7 @@ test.group('socket service', () => {
     }
     const httpServer = createServer()
     const socket = new SocketService()
-    await socket.boot(
-      httpServer,
-      { transport: { driver: driver as any } },
-      new ChannelRouter(),
-      makeLogger()
-    )
+    await socket.boot(httpServer, { transport: { driver: driver as any } }, new ChannelRouter(), makeLogger())
 
     const close = socket.close()
     await assert.rejects(() => close, 'Transport close failed')
@@ -683,7 +663,7 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = new WebSocket(`ws://127.0.0.1:${port}/socket`)
@@ -830,9 +810,7 @@ test.group('socket service', () => {
     }
   })
 
-  test('forces socket cleanup when shutdown finalizers exceed their deadline', async ({
-    assert,
-  }) => {
+  test('forces socket cleanup when shutdown finalizers exceed their deadline', async ({ assert }) => {
     const handlerStarted = Promise.withResolvers<void>()
 
     class HangingChannel extends BaseChannel {
@@ -861,7 +839,7 @@ test.group('socket service', () => {
           type: 'message',
           channel: 'hanging/general',
           event: 'hang',
-        })
+        }),
       )
       await handlerStarted.promise
 
@@ -913,9 +891,7 @@ test.group('socket service', () => {
 
     try {
       await sendAndWaitForAck(client, { type: 'subscribe', channel: 'hanging-presence/general' })
-      client.send(
-        JSON.stringify({ type: 'message', channel: 'hanging-presence/general', event: 'hang' })
-      )
+      client.send(JSON.stringify({ type: 'message', channel: 'hanging-presence/general', event: 'hang' }))
       await handlerStarted.promise
       client.terminate()
 
@@ -1120,9 +1096,7 @@ test.group('socket service', () => {
     }
   })
 
-  test('does not store a subscription whose socket closed during its middleware', async ({
-    assert,
-  }) => {
+  test('does not store a subscription whose socket closed during its middleware', async ({ assert }) => {
     const events: string[] = []
     const middlewareStarted = Promise.withResolvers<void>()
     const releaseMiddleware = Promise.withResolvers<void>()
@@ -1229,14 +1203,7 @@ test.group('socket service', () => {
       await waitFor(() => events.includes('leave'), 1000)
 
       // onMemberLeave follows onMemberJoin at release; onLeave waits for onJoin.
-      assert.deepEqual(events, [
-        'memberJoin:ghost',
-        'join',
-        'disconnect',
-        'memberLeave:ghost',
-        'join:done',
-        'leave',
-      ])
+      assert.deepEqual(events, ['memberJoin:ghost', 'join', 'disconnect', 'memberLeave:ghost', 'join:done', 'leave'])
       assert.equal(await presence.count('presence/a'), 0)
       assert.equal(socket.health().channels, 0)
     } finally {
@@ -1293,9 +1260,7 @@ test.group('socket service', () => {
     }
   })
 
-  test('announces the leave of a stuck member to other instances on shutdown', async ({
-    assert,
-  }) => {
+  test('announces the leave of a stuck member to other instances on shutdown', async ({ assert }) => {
     const handlerStarted = Promise.withResolvers<void>()
     const memberLeaves: string[] = []
 
@@ -1343,12 +1308,7 @@ test.group('socket service', () => {
     })
 
     await local.boot(localHttpServer, { transport }, localRouter, makeLogger())
-    await remote.boot(
-      remoteHttpServer,
-      { transport, websocket: { shutdownTimeout: 300 } },
-      remoteRouter,
-      makeLogger()
-    )
+    await remote.boot(remoteHttpServer, { transport, websocket: { shutdownTimeout: 300 } }, remoteRouter, makeLogger())
     const observer = await connectClient(await listen(localHttpServer))
     await waitFor(() => connectedIds.length === 1)
     const stuck = await connectClient(await listen(remoteHttpServer))
@@ -1413,12 +1373,7 @@ test.group('socket service', () => {
     const router = new ChannelRouter()
     router.register(RoomChannel as any)
     socket.setPresenceManager(new PresenceManager())
-    await socket.boot(
-      httpServer,
-      { transport: { driver, presenceTimeout: 20 } },
-      router,
-      makeLogger()
-    )
+    await socket.boot(httpServer, { transport: { driver, presenceTimeout: 20 } }, router, makeLogger())
     const client = await connectClient(await listen(httpServer))
 
     try {
@@ -1562,19 +1517,14 @@ test.group('socket service', () => {
       }
     })
 
-  test('pairs member hooks when a member reconnects while its first join is running', async ({
-    assert,
-  }) => {
+  test('pairs member hooks when a member reconnects while its first join is running', async ({ assert }) => {
     const joinStarted = Promise.withResolvers<void>()
     const releaseJoin = Promise.withResolvers<void>()
     const hooks: string[] = []
     const connectedIds: string[] = []
     let blockJoin = true
 
-    class RoomChannel extends BaseChannel<
-      unknown,
-      { 'member:joined': { id: string }; 'member:left': { id: string } }
-    > {
+    class RoomChannel extends BaseChannel<unknown, { 'member:joined': { id: string }; 'member:left': { id: string } }> {
       static pattern = 'presence/:roomId'
       static options = { presence: true }
 
@@ -1646,9 +1596,7 @@ test.group('socket service', () => {
     }
   })
 
-  test('updates peers at once when a member leaves while its onMemberJoin is running', async ({
-    assert,
-  }) => {
+  test('updates peers at once when a member leaves while its onMemberJoin is running', async ({ assert }) => {
     const memberJoinStarted = Promise.withResolvers<void>()
     const releaseMemberJoin = Promise.withResolvers<void>()
     const hooks: string[] = []
@@ -1725,9 +1673,7 @@ test.group('socket service', () => {
     }
   })
 
-  test('skips onMemberLeave when the member rejoined while its onMemberJoin was running', async ({
-    assert,
-  }) => {
+  test('skips onMemberLeave when the member rejoined while its onMemberJoin was running', async ({ assert }) => {
     const memberJoinStarted = Promise.withResolvers<void>()
     const releaseMemberJoin = Promise.withResolvers<void>()
     const hooks: string[] = []
@@ -1862,7 +1808,7 @@ test.group('socket service', () => {
       })) as { data: { presenceData: { users: { id: string }[] } } }
       assert.includeMembers(
         joined.data.presenceData.users.map((user) => user.id),
-        [joinerId]
+        [joinerId],
       )
 
       // The joiner's onJoin is still running; its leave is announced anyway.
@@ -1936,9 +1882,7 @@ test.group('socket service', () => {
       await closeHttpServer(httpServer)
     }
   })
-  test('resolves close when the transport does not disconnect before the shutdown deadline', async ({
-    assert,
-  }) => {
+  test('resolves close when the transport does not disconnect before the shutdown deadline', async ({ assert }) => {
     const disconnectStarted = Promise.withResolvers<void>()
     const driver = () => {
       const transport = {
@@ -1965,7 +1909,7 @@ test.group('socket service', () => {
         transport: { driver: driver as any },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
 
     const closing = socket.close()
@@ -2004,12 +1948,7 @@ test.group('socket service', () => {
     const presence = new PresenceManager()
     socket.setPresenceManager(presence)
 
-    await socket.boot(
-      httpServer,
-      { transport: makeTransportConfig() },
-      new ChannelRouter(),
-      makeLogger()
-    )
+    await socket.boot(httpServer, { transport: makeTransportConfig() }, new ChannelRouter(), makeLogger())
     await socket.close()
 
     assert.deepEqual(await presence.snapshot('presence/general'), {
@@ -2033,7 +1972,7 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      logger
+      logger,
     )
 
     await socket.close()
@@ -2054,7 +1993,7 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     httpServer.on('upgrade', (request, rawSocket) => {
       const url = new URL(request.url ?? '/', 'ws://localhost')
@@ -2097,7 +2036,7 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = new WebSocket(`ws://127.0.0.1:${port}/socket`, {
@@ -2150,12 +2089,10 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
-    const { client, response } = await upgradeRawWebSocket(port, '/socket', [
-      'Origin: https://attacker.example',
-    ])
+    const { client, response } = await upgradeRawWebSocket(port, '/socket', ['Origin: https://attacker.example'])
 
     try {
       assert.isTrue(response.startsWith('HTTP/1.1 403 Forbidden'))
@@ -2168,9 +2105,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('trusts X-Forwarded-Proto for the same-origin default behind a TLS proxy', async ({
-    assert,
-  }) => {
+  test('trusts X-Forwarded-Proto for the same-origin default behind a TLS proxy', async ({ assert }) => {
     const httpServer = createServer()
     const socket = new SocketService()
     await socket.boot(httpServer, {}, new ChannelRouter(), makeLogger())
@@ -2193,19 +2128,10 @@ test.group('socket service', () => {
     const httpServer = createServer()
     const socket = new SocketService()
 
-    await socket.boot(
-      httpServer,
-      { websocket: { origin: ['https://app.example'] } },
-      new ChannelRouter(),
-      makeLogger()
-    )
+    await socket.boot(httpServer, { websocket: { origin: ['https://app.example'] } }, new ChannelRouter(), makeLogger())
     const port = await listen(httpServer)
-    const sameOrigin = await upgradeRawWebSocket(port, '/socket', [
-      `Origin: http://127.0.0.1:${port}`,
-    ])
-    const configuredOrigin = await upgradeRawWebSocket(port, '/socket', [
-      'Origin: https://app.example',
-    ])
+    const sameOrigin = await upgradeRawWebSocket(port, '/socket', [`Origin: http://127.0.0.1:${port}`])
+    const configuredOrigin = await upgradeRawWebSocket(port, '/socket', ['Origin: https://app.example'])
     const withoutOrigin = await upgradeRawWebSocket(port)
 
     try {
@@ -2252,16 +2178,9 @@ test.group('socket service', () => {
       const httpServer = createServer()
       const socket = new SocketService()
 
-      await socket.boot(
-        httpServer,
-        { websocket: { origin: testCase.policy } },
-        new ChannelRouter(),
-        makeLogger()
-      )
+      await socket.boot(httpServer, { websocket: { origin: testCase.policy } }, new ChannelRouter(), makeLogger())
       const port = await listen(httpServer)
-      const { client, response } = await upgradeRawWebSocket(port, '/socket', [
-        `Origin: ${testCase.requestOrigin}`,
-      ])
+      const { client, response } = await upgradeRawWebSocket(port, '/socket', [`Origin: ${testCase.requestOrigin}`])
 
       try {
         assert.isTrue(response.startsWith(`HTTP/1.1 ${testCase.status}`))
@@ -2296,13 +2215,11 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const accepted = await upgradeRawWebSocket(port, '/socket', ['Origin: https://app.example'])
-    const rejected = await upgradeRawWebSocket(port, '/socket', [
-      'Origin: https://attacker.example',
-    ])
+    const rejected = await upgradeRawWebSocket(port, '/socket', ['Origin: https://attacker.example'])
 
     try {
       assert.isTrue(accepted.response.startsWith('HTTP/1.1 101 Switching Protocols'))
@@ -2318,9 +2235,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('reports rejected lifecycle listeners without failing the socket service', async ({
-    assert,
-  }) => {
+  test('reports rejected lifecycle listeners without failing the socket service', async ({ assert }) => {
     const httpServer = createServer()
     const socket = new SocketService()
     const logger = makeLogger()
@@ -2375,7 +2290,7 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      logger
+      logger,
     )
     const port = await listen(httpServer)
     const { client, response } = await upgradeRawWebSocket(port)
@@ -2410,7 +2325,7 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = await connectRawWebSocket(port)
@@ -2438,7 +2353,7 @@ test.group('socket service', () => {
       httpServer,
       { websocket: { pingInterval: '10ms', pingTimeout: '20ms' } },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     // The ws client answers pings with pongs on its own.
     const client = await connectClient(await listen(httpServer))
@@ -2469,9 +2384,9 @@ test.group('socket service', () => {
             },
           },
           new ChannelRouter(),
-          makeLogger()
+          makeLogger(),
         ),
-      'websocket.pingTimeout must be a positive duration'
+      'websocket.pingTimeout must be a positive duration',
     )
 
     assert.equal(socket.status, 'failed')
@@ -2485,20 +2400,11 @@ test.group('socket service', () => {
     const cases: Array<[SocketConfig['websocket'], string]> = [
       [{ maxPayload: 0 }, 'websocket.maxPayload must be a positive integer'],
       [{ maxQueuedMessages: 0 }, 'websocket.maxQueuedMessages must be a positive integer'],
-      [
-        { maxMessagesPerInterval: 0 },
-        'websocket.maxMessagesPerInterval must be a positive integer',
-      ],
-      [
-        { messageRateInterval: 'nope' },
-        'websocket.messageRateInterval must be a positive duration',
-      ],
+      [{ maxMessagesPerInterval: 0 }, 'websocket.maxMessagesPerInterval must be a positive integer'],
+      [{ messageRateInterval: 'nope' }, 'websocket.messageRateInterval must be a positive duration'],
       [{ maxBufferedAmount: 0 }, 'websocket.maxBufferedAmount must be a positive integer'],
       [{ maxOutboundPayload: 0 }, 'websocket.maxOutboundPayload must be a positive integer'],
-      [
-        { maxSubscriptionsPerSocket: 0 },
-        'websocket.maxSubscriptionsPerSocket must be a positive integer',
-      ],
+      [{ maxSubscriptionsPerSocket: 0 }, 'websocket.maxSubscriptionsPerSocket must be a positive integer'],
       [{ maxChannelNameLength: 0 }, 'websocket.maxChannelNameLength must be a positive integer'],
     ]
 
@@ -2506,10 +2412,7 @@ test.group('socket service', () => {
       const httpServer = createServer()
       const socket = new SocketService()
 
-      await assert.rejects(
-        () => socket.boot(httpServer, { websocket }, new ChannelRouter(), makeLogger()),
-        message
-      )
+      await assert.rejects(() => socket.boot(httpServer, { websocket }, new ChannelRouter(), makeLogger()), message)
 
       await socket.close()
       await closeHttpServer(httpServer)
@@ -2536,7 +2439,7 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = await connectClient(port)
@@ -2554,9 +2457,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('rejects malformed subscribe payloads without creating a subscription', async ({
-    assert,
-  }) => {
+  test('rejects malformed subscribe payloads without creating a subscription', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }
@@ -2594,9 +2495,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('rejects subscriptions beyond configured count and channel name limits', async ({
-    assert,
-  }) => {
+  test('rejects subscriptions beyond configured count and channel name limits', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }
@@ -2610,24 +2509,21 @@ test.group('socket service', () => {
       httpServer,
       { websocket: { maxSubscriptionsPerSocket: 1, maxChannelNameLength: 12 } },
       router,
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
     try {
-      assert.equal(
-        (await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/first' })).ok,
-        true
-      )
-      assert.deepInclude(
-        await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/second' }),
-        { ok: false, error: 'Socket subscription limit exceeded' }
-      )
-      assert.deepInclude(
-        await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/name-too-long' }),
-        { ok: false, error: 'Channel name is too long' }
-      )
+      assert.equal((await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/first' })).ok, true)
+      assert.deepInclude(await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/second' }), {
+        ok: false,
+        error: 'Socket subscription limit exceeded',
+      })
+      assert.deepInclude(await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/name-too-long' }), {
+        ok: false,
+        error: 'Channel name is too long',
+      })
     } finally {
       client.close()
       await socket.close()
@@ -2691,9 +2587,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('returns a correlated failure when a channel handler response cannot be serialized', async ({
-    assert,
-  }) => {
+  test('returns a correlated failure when a channel handler response cannot be serialized', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
 
@@ -2713,10 +2607,7 @@ test.group('socket service', () => {
     const client = await connectClient(port)
 
     try {
-      assert.equal(
-        (await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/general' })).ok,
-        true
-      )
+      assert.equal((await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/general' })).ok, true)
 
       const ack = await sendAndWaitForAck(client, {
         type: 'message',
@@ -2782,30 +2673,27 @@ test.group('socket service', () => {
     const client = await connectClient(port)
 
     try {
-      assert.deepInclude(
-        await sendAndWaitForAck(client, { type: 'subscribe', channel: 'public/general' }),
-        { ok: false, error: 'Visible denial' }
-      )
+      assert.deepInclude(await sendAndWaitForAck(client, { type: 'subscribe', channel: 'public/general' }), {
+        ok: false,
+        error: 'Visible denial',
+      })
       assert.deepInclude(
         await sendAndWaitForAck(client, {
           type: 'subscribe',
           channel: 'private-auth/general',
         }),
-        { ok: false, error: 'Authorization failed' }
+        { ok: false, error: 'Authorization failed' },
       )
 
       PublicChannel.middlewares = []
-      assert.equal(
-        (await sendAndWaitForAck(client, { type: 'subscribe', channel: 'public/general' })).ok,
-        true
-      )
+      assert.equal((await sendAndWaitForAck(client, { type: 'subscribe', channel: 'public/general' })).ok, true)
       assert.deepInclude(
         await sendAndWaitForAck(client, {
           type: 'message',
           channel: 'public/general',
           event: 'fail',
         }),
-        { ok: false, error: 'Visible handler failure' }
+        { ok: false, error: 'Visible handler failure' },
       )
 
       assert.equal(
@@ -2815,7 +2703,7 @@ test.group('socket service', () => {
             channel: 'private-handler/general',
           })
         ).ok,
-        true
+        true,
       )
       assert.deepInclude(
         await sendAndWaitForAck(client, {
@@ -2823,34 +2711,28 @@ test.group('socket service', () => {
           channel: 'private-handler/general',
           event: 'fail',
         }),
-        { ok: false, error: 'Handler error' }
+        { ok: false, error: 'Handler error' },
       )
-      assert.deepInclude(
-        await sendAndWaitForAck(client, { type: 'subscribe', channel: 'broken/general' }),
-        { ok: false, error: 'Unexpected socket error' }
-      )
+      assert.deepInclude(await sendAndWaitForAck(client, { type: 'subscribe', channel: 'broken/general' }), {
+        ok: false,
+        error: 'Unexpected socket error',
+      })
 
       const warnings = logger.warnings as unknown[][]
       assert.isTrue(
         warnings.some((warning) =>
-          warning.some(
-            (value) => value instanceof Error && value.message === 'database password leaked'
-          )
-        )
+          warning.some((value) => value instanceof Error && value.message === 'database password leaked'),
+        ),
       )
       assert.isTrue(
         warnings.some((warning) =>
-          warning.some(
-            (value) => value instanceof Error && value.message === 'internal token leaked'
-          )
-        )
+          warning.some((value) => value instanceof Error && value.message === 'internal token leaked'),
+        ),
       )
       assert.isTrue(
         warnings.some((warning) =>
-          warning.some(
-            (value) => value instanceof Error && value.message === 'constructor secret leaked'
-          )
-        )
+          warning.some((value) => value instanceof Error && value.message === 'constructor secret leaked'),
+        ),
       )
     } finally {
       client.close()
@@ -2859,9 +2741,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('rejects malformed unsubscribe payloads without leaving the subscription', async ({
-    assert,
-  }) => {
+  test('rejects malformed unsubscribe payloads without leaving the subscription', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }
@@ -2950,9 +2830,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('rejects malformed channel message payloads without calling channel handlers', async ({
-    assert,
-  }) => {
+  test('rejects malformed channel message payloads without calling channel handlers', async ({ assert }) => {
     let handledMessages = 0
 
     class ChatChannel extends BaseChannel {
@@ -3024,7 +2902,7 @@ test.group('socket service', () => {
         },
       },
       router,
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = await connectClient(port)
@@ -3045,7 +2923,7 @@ test.group('socket service', () => {
           channel: 'chat/general',
           event: 'chat:message',
           data: 'x'.repeat(512),
-        })
+        }),
       )
 
       const close = await closed
@@ -3089,7 +2967,7 @@ test.group('socket service', () => {
         },
       },
       router,
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = await connectClient(port)
@@ -3108,7 +2986,7 @@ test.group('socket service', () => {
           type: 'message',
           channel: 'chat/general',
           event: 'chat:slow',
-        })
+        }),
       )
       await waitFor(() => handlerStarted)
 
@@ -3119,7 +2997,7 @@ test.group('socket service', () => {
           type: 'message',
           channel: 'chat/general',
           event: 'chat:overflow',
-        })
+        }),
       )
 
       const close = await closed
@@ -3148,7 +3026,7 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = await connectClient(port)
@@ -3202,7 +3080,7 @@ test.group('socket service', () => {
         },
       },
       router,
-      makeLogger()
+      makeLogger(),
     )
     const port = await listen(httpServer)
     const client = await connectClient(port)
@@ -3222,7 +3100,7 @@ test.group('socket service', () => {
           type: 'message',
           channel: 'chat/general',
           event: 'chat:slow',
-        })
+        }),
       )
 
       await waitFor(() => handlerStarted)
@@ -3245,9 +3123,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('emits to sockets subscribed to a channel and stops after unsubscribe', async ({
-    assert,
-  }) => {
+  test('emits to sockets subscribed to a channel and stops after unsubscribe', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }
@@ -3306,9 +3182,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('closes slow channel broadcast recipients and keeps delivery traces accurate', async ({
-    assert,
-  }) => {
+  test('closes slow channel broadcast recipients and keeps delivery traces accurate', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }
@@ -3376,12 +3250,7 @@ test.group('socket service', () => {
       connectedSocketIds.push(connectedSocket.id)
     })
 
-    await socket.boot(
-      httpServer,
-      { websocket: { maxBufferedAmount: 1024 } },
-      new ChannelRouter(),
-      makeLogger()
-    )
+    await socket.boot(httpServer, { websocket: { maxBufferedAmount: 1024 } }, new ChannelRouter(), makeLogger())
     const port = await listen(httpServer)
     const slowClient = await connectClient(port)
     const healthyClient = await connectClient(port)
@@ -3422,12 +3291,7 @@ test.group('socket service', () => {
       connectedSocketId = connectedSocket.id
     })
 
-    await socket.boot(
-      httpServer,
-      { websocket: { maxBufferedAmount: 1024 } },
-      new ChannelRouter(),
-      makeLogger()
-    )
+    await socket.boot(httpServer, { websocket: { maxBufferedAmount: 1024 } }, new ChannelRouter(), makeLogger())
     const port = await listen(httpServer)
     const client = await connectClient(port)
     const received: unknown[] = []
@@ -3467,12 +3331,7 @@ test.group('socket service', () => {
       disconnected = true
     })
 
-    await socket.boot(
-      httpServer,
-      { websocket: { maxBufferedAmount: 1024 } },
-      new ChannelRouter(),
-      makeLogger()
-    )
+    await socket.boot(httpServer, { websocket: { maxBufferedAmount: 1024 } }, new ChannelRouter(), makeLogger())
     const port = await listen(httpServer)
     const client = await connectRawWebSocket(port)
 
@@ -3515,10 +3374,7 @@ test.group('socket service', () => {
     const client = await connectClient(port)
 
     try {
-      assert.equal(
-        (await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/general' })).ok,
-        true
-      )
+      assert.equal((await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/general' })).ok, true)
       setBufferedAmount(socket.getSocket(connectedSocketId!)!.raw.connection, 1025)
       const close = waitForClose(client)
 
@@ -3528,7 +3384,7 @@ test.group('socket service', () => {
           type: 'message',
           channel: 'chat/general',
           event: 'reply',
-        })
+        }),
       )
 
       const closed = await close
@@ -3589,7 +3445,7 @@ test.group('socket service', () => {
           channel: 'chat/general',
           event: 'reply',
           data: 1024,
-        })
+        }),
       )
       assert.deepEqual(await closed, { code: 1009, reason: 'Socket outbound message too big' })
     } finally {
@@ -3689,12 +3545,10 @@ test.group('socket service', () => {
     const client = await connectClient(await listen(httpServer))
 
     try {
-      const ack = sendAndWaitForAck(client, { type: 'subscribe', channel: 'presence/a' }).then(
-        (frame) => {
-          events.push('ack')
-          return frame
-        }
-      )
+      const ack = sendAndWaitForAck(client, { type: 'subscribe', channel: 'presence/a' }).then((frame) => {
+        events.push('ack')
+        return frame
+      })
       await leaveStarted.promise
       // The subscription is already rolled back while its onLeave runs.
       assert.equal(socket.health().channels, 0)
@@ -3760,12 +3614,7 @@ test.group('socket service', () => {
       const router = new ChannelRouter()
       router.register(RoomChannel as any)
       socket.setPresenceManager(new PresenceManager())
-      await socket.boot(
-        httpServer,
-        { websocket: { maxOutboundPayload: 256 } },
-        router,
-        makeLogger()
-      )
+      await socket.boot(httpServer, { websocket: { maxOutboundPayload: 256 } }, router, makeLogger())
       const client = await connectClient(await listen(httpServer))
 
       try {
@@ -3788,9 +3637,7 @@ test.group('socket service', () => {
       }
     })
 
-  test('sends text broadcasts up to the UTF-8 byte limit and drops larger frames', async ({
-    assert,
-  }) => {
+  test('sends text broadcasts up to the UTF-8 byte limit and drops larger frames', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }
@@ -3862,14 +3709,11 @@ test.group('socket service', () => {
         },
       },
       new ChannelRouter(),
-      makeLogger()
+      makeLogger(),
     )
 
     try {
-      assert.throws(
-        () => socket.broadcast('invalid', { counter: 1n }),
-        'Do not know how to serialize a BigInt'
-      )
+      assert.throws(() => socket.broadcast('invalid', { counter: 1n }), 'Do not know how to serialize a BigInt')
       await sleep(25)
       assert.equal(publishCalls, 0)
     } finally {
@@ -4045,9 +3889,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('coordinates concurrent presence joins without serializing distributed snapshots', async ({
-    assert,
-  }) => {
+  test('coordinates concurrent presence joins without serializing distributed snapshots', async ({ assert }) => {
     class PresenceChannel extends BaseChannel {
       static pattern = 'presence/:roomId'
       static options = { presence: true }
@@ -4079,7 +3921,7 @@ test.group('socket service', () => {
     const port = await listen(httpServer)
     const clients = await Promise.all(Array.from({ length: 5 }, () => connectClient(port)))
     const subscriptions = clients.map((client) =>
-      sendAndWaitForAck(client, { type: 'subscribe', channel: 'presence/general' })
+      sendAndWaitForAck(client, { type: 'subscribe', channel: 'presence/general' }),
     )
 
     try {
@@ -4159,9 +4001,7 @@ test.group('socket service', () => {
     }
   }).timeout(10_000)
 
-  test('synchronizes channel broadcasts with exclusions across socket instances', async ({
-    assert,
-  }) => {
+  test('synchronizes channel broadcasts with exclusions across socket instances', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }

@@ -2,15 +2,15 @@ import 'reflect-metadata'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { inject } from '@adonisjs/core'
 import { AppFactory } from '@adonisjs/core/factories/app'
-import type { ContainerBindings } from '@adonisjs/core/types'
+import { HttpContextFactory } from '@adonisjs/core/factories/http'
+import { HttpContext } from '@adonisjs/core/http'
 import { test } from '@japa/runner'
 import { WebSocket } from 'ws'
 import SocketProvider from '../providers/socket_provider.js'
 import { BaseChannel } from '../src/base_channel.js'
 import type { SocketService } from '../src/socket_service.js'
-import { HttpContext } from '@adonisjs/core/http'
-import { HttpContextFactory } from '@adonisjs/core/factories/http'
 import type { SocketConfig } from '../src/types.js'
+import type { ContainerBindings } from '@adonisjs/core/types'
 
 async function listen(httpServer: HttpServer): Promise<number> {
   await new Promise<void>((resolve) => {
@@ -64,7 +64,7 @@ function makeApp(
   httpServer: HttpServer,
   config: SocketConfig,
   adonisServer = makeServer(httpServer),
-  logger = makeLogger()
+  logger = makeLogger(),
 ) {
   const singletons = new Map<string, { factory: () => unknown; value?: unknown }>()
 
@@ -196,9 +196,7 @@ test.group('socket provider', () => {
     assert.equal(router.match('generated')?.channel, GeneratedChannel)
   })
 
-  test('resolves generated channel instances through the AdonisJS container', async ({
-    assert,
-  }) => {
+  test('resolves generated channel instances through the AdonisJS container', async ({ assert }) => {
     const dependency = { name: 'container dependency' }
 
     class GeneratedChannel extends BaseChannel {
@@ -233,9 +231,7 @@ test.group('socket provider', () => {
     }
   })
 
-  test('injects channel middleware dependencies through the AdonisJS container', async ({
-    assert,
-  }) => {
+  test('injects channel middleware dependencies through the AdonisJS container', async ({ assert }) => {
     class MiddlewareDependency {
       constructor(readonly resolver: object) {}
     }
@@ -311,13 +307,11 @@ test.group('socket provider', () => {
     malformedProvider.register()
     await assert.rejects(
       () => malformedProvider.boot(),
-      'Generated socket channel manifest must export a socketChannels array'
+      'Generated socket channel manifest must export a socketChannels array',
     )
   })
 
-  test('releases the HTTP context after connecting without auth or middleware', async ({
-    assert,
-  }) => {
+  test('releases the HTTP context after connecting without auth or middleware', async ({ assert }) => {
     const httpServer = createServer()
     const server = makeServer(httpServer)
     const originalCreate = server.createHttpContext
@@ -363,7 +357,7 @@ test.group('socket provider', () => {
     provider.register()
     await assert.rejects(
       () => provider.boot(),
-      'Socket channel generated channel at index 0 must default export a BaseChannel with a pattern'
+      'Socket channel generated channel at index 0 must default export a BaseChannel with a pattern',
     )
   })
 
@@ -582,9 +576,7 @@ test.group('socket provider', () => {
     }
   }).timeout(10_000)
 
-  test('closes connected clients before the HTTP server during app termination', async ({
-    assert,
-  }) => {
+  test('closes connected clients before the HTTP server during app termination', async ({ assert }) => {
     const requestStarted = Promise.withResolvers<void>()
     const finishRequest = Promise.withResolvers<void>()
     const httpServer = createServer((_request, response) => {
@@ -612,10 +604,7 @@ test.group('socket provider', () => {
       })
       .create(new URL('../', import.meta.url))
     app.rcContents({
-      providers: [
-        async () => ({ default: ShutdownProbeProvider }),
-        async () => ({ default: SocketProvider }),
-      ],
+      providers: [async () => ({ default: ShutdownProbeProvider }), async () => ({ default: SocketProvider })],
     })
 
     await app.init()
@@ -680,9 +669,7 @@ test.group('socket provider', () => {
     }
   }).timeout(10_000)
 
-  test('continues app termination when WebSocket closing and warning logs fail', async ({
-    assert,
-  }) => {
+  test('continues app termination when WebSocket closing and warning logs fail', async ({ assert }) => {
     const httpServer = createServer()
     let httpCloseHookCalled = false
     let remainingHookCalled = false
@@ -707,10 +694,7 @@ test.group('socket provider', () => {
       })
       .create(new URL('../', import.meta.url))
     app.rcContents({
-      providers: [
-        async () => ({ default: ShutdownProbeProvider }),
-        async () => ({ default: SocketProvider }),
-      ],
+      providers: [async () => ({ default: ShutdownProbeProvider }), async () => ({ default: SocketProvider })],
     })
 
     await app.init()

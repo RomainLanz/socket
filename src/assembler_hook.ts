@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import type TypeScript from 'typescript'
+import { BindableChannelPattern } from './bindable_channel_pattern.js'
 import type { CommonHooks } from '@adonisjs/assembler/types'
 import type { IndexGeneratorSourceConfig } from '@adonisjs/assembler/types'
-import { BindableChannelPattern } from './bindable_channel_pattern.js'
+import type TypeScript from 'typescript'
 
 const require = createRequire(import.meta.url)
 let ts: typeof TypeScript
@@ -49,9 +49,7 @@ function propertyName(node: TypeScript.PropertyName | undefined): string | undef
 
 function isPublic(method: TypeScript.MethodDeclaration) {
   return !method.modifiers?.some(
-    (modifier) =>
-      modifier.kind === ts.SyntaxKind.PrivateKeyword ||
-      modifier.kind === ts.SyntaxKind.ProtectedKeyword
+    (modifier) => modifier.kind === ts.SyntaxKind.PrivateKeyword || modifier.kind === ts.SyntaxKind.ProtectedKeyword,
   )
 }
 
@@ -62,13 +60,9 @@ function isStatic(member: TypeScript.ClassElement): boolean {
   )
 }
 
-function validateHandlerMethod(
-  filePath: string,
-  method: TypeScript.MethodDeclaration,
-  name: string
-): void {
+function validateHandlerMethod(filePath: string, method: TypeScript.MethodDeclaration, name: string): void {
   const parameters = method.parameters.filter(
-    (parameter) => !(ts.isIdentifier(parameter.name) && parameter.name.text === 'this')
+    (parameter) => !(ts.isIdentifier(parameter.name) && parameter.name.text === 'this'),
   )
   if (parameters.some((parameter) => parameter.dotDotDotToken)) {
     fail(filePath, `handler method ${name} must not use rest parameters`)
@@ -85,8 +79,7 @@ function collectChannelImports(source: TypeScript.SourceFile): ChannelImports {
   const socketNamespaces = new Set<string>()
 
   for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
-      continue
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue
 
     const module = statement.moduleSpecifier.text
     if (module !== '@rlanz/socket/decorators' && module !== '@rlanz/socket') continue
@@ -114,19 +107,15 @@ function collectChannelImports(source: TypeScript.SourceFile): ChannelImports {
   return { decoratorImports, decoratorNamespaces, baseChannelImports, socketNamespaces }
 }
 
-function findChannelClass(
-  source: TypeScript.SourceFile,
-  filePath: string
-): TypeScript.ClassDeclaration {
+function findChannelClass(source: TypeScript.SourceFile, filePath: string): TypeScript.ClassDeclaration {
   const classes = source.statements.filter(ts.isClassDeclaration)
   let channelClass = classes.find((node) =>
-    node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)
+    node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword),
   )
 
   if (!channelClass) {
     const defaultExport = source.statements.find(
-      (node): node is TypeScript.ExportAssignment =>
-        ts.isExportAssignment(node) && !node.isExportEquals
+      (node): node is TypeScript.ExportAssignment => ts.isExportAssignment(node) && !node.isExportEquals,
     )
     if (defaultExport && ts.isIdentifier(defaultExport.expression)) {
       const defaultClassName = defaultExport.expression.text
@@ -140,10 +129,7 @@ function findChannelClass(
   return channelClass
 }
 
-function directlyExtendsBaseChannel(
-  channelClass: TypeScript.ClassDeclaration,
-  imports: ChannelImports
-): boolean {
+function directlyExtendsBaseChannel(channelClass: TypeScript.ClassDeclaration, imports: ChannelImports): boolean {
   const extendsType = channelClass.heritageClauses
     ?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)
     ?.types.at(0)
@@ -160,20 +146,18 @@ function directlyExtendsBaseChannel(
   )
 }
 
-function findPatternMember(
-  channelClass: TypeScript.ClassDeclaration
-): TypeScript.PropertyDeclaration | undefined {
+function findPatternMember(channelClass: TypeScript.ClassDeclaration): TypeScript.PropertyDeclaration | undefined {
   return channelClass.members.find(
     (member): member is TypeScript.PropertyDeclaration =>
       ts.isPropertyDeclaration(member) &&
       propertyName(member.name) === 'pattern' &&
-      !!member.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)
+      !!member.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword),
   )
 }
 
 function onMessageCall(
   decorator: TypeScript.Decorator,
-  imports: ChannelImports
+  imports: ChannelImports,
 ): TypeScript.CallExpression | undefined {
   const expression = decorator.expression
   if (!ts.isCallExpression(expression)) return
@@ -193,7 +177,7 @@ function onMessageCall(
 function inspectHandlers(
   channelClass: TypeScript.ClassDeclaration,
   filePath: string,
-  imports: ChannelImports
+  imports: ChannelImports,
 ): Handler[] {
   const handlers: Handler[] = []
   for (const method of channelClass.members.filter(ts.isMethodDeclaration)) {
@@ -206,10 +190,7 @@ function inspectHandlers(
       }
 
       if (expression.arguments.length !== 1 || !ts.isStringLiteral(expression.arguments[0])) {
-        fail(
-          filePath,
-          `@onMessage on ${propertyName(method.name) ?? '<computed>'} needs a literal event`
-        )
+        fail(filePath, `@onMessage on ${propertyName(method.name) ?? '<computed>'} needs a literal event`)
       }
       const event = expression.arguments[0].text
       const name = propertyName(method.name)
@@ -231,7 +212,7 @@ function inspectChannel(filePath: string, importPath: string): Channel | string 
     fs.readFileSync(filePath, 'utf8'),
     ts.ScriptTarget.Latest,
     true,
-    filePath.endsWith('.js') ? ts.ScriptKind.JS : ts.ScriptKind.TS
+    filePath.endsWith('.js') ? ts.ScriptKind.JS : ts.ScriptKind.TS,
   )
   const imports = collectChannelImports(source)
   const channelClass = findChannelClass(source, filePath)
@@ -262,9 +243,7 @@ function inspectChannel(filePath: string, importPath: string): Channel | string 
 }
 
 /** Registers generation of the application socket registry with AdonisJS Assembler. */
-export function generateSocketRegistry(
-  options: SocketAssemblerHookOptions = {}
-): SocketAssemblerHook {
+export function generateSocketRegistry(options: SocketAssemblerHookOptions = {}): SocketAssemblerHook {
   return {
     run(_parent, hooks, indexGenerator) {
       ts ??= require('typescript') as typeof TypeScript
@@ -291,10 +270,7 @@ export function generateSocketRegistry(
           const patterns = new Set<string>()
           for (const channel of channels) {
             if (patterns.has(channel.bindablePattern.canonicalPattern)) {
-              fail(
-                channel.importPath,
-                `pattern ${quote(channel.pattern)} is declared more than once`
-              )
+              fail(channel.importPath, `pattern ${quote(channel.pattern)} is declared more than once`)
             }
             patterns.add(channel.bindablePattern.canonicalPattern)
           }
@@ -310,15 +286,11 @@ export function generateSocketRegistry(
             } else {
               buffer.writeLine('readonly params: {').indent()
               for (const parameter of channel.bindablePattern.parameters) {
-                buffer.writeLine(
-                  `readonly ${quote(parameter.name)}${parameter.optional ? '?' : ''}: string | number`
-                )
+                buffer.writeLine(`readonly ${quote(parameter.name)}${parameter.optional ? '?' : ''}: string | number`)
               }
               buffer.dedent().writeLine('}')
             }
-            buffer.writeLine(
-              `readonly channel: typeof import(${quote(channel.importPath)}).default`
-            )
+            buffer.writeLine(`readonly channel: typeof import(${quote(channel.importPath)}).default`)
             buffer.writeLine('readonly handlers: {').indent()
             for (const handler of channel.handlers) {
               buffer.writeLine(`readonly ${quote(handler.event)}: ${quote(handler.method)}`)
@@ -344,7 +316,7 @@ export function generateSocketRegistry(
           })
           if (filePaths.length) buffer.writeLine('')
           buffer.writeLine(
-            `export const socketChannels = [${filePaths.map((_filePath, index) => `Channel${index}`).join(', ')}] as const`
+            `export const socketChannels = [${filePaths.map((_filePath, index) => `Channel${index}`).join(', ')}] as const`,
           )
         },
       } satisfies IndexGeneratorSourceConfig)

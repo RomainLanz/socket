@@ -13,9 +13,7 @@ interface RegisteredChannel {
   channel: BaseChannelConstructor
 }
 
-export type ChannelFactory = (
-  channel: BaseChannelConstructor
-) => BaseChannel<any> | Promise<BaseChannel<any>>
+export type ChannelFactory = (channel: BaseChannelConstructor) => BaseChannel<any> | Promise<BaseChannel<any>>
 
 /**
  * Matches channel names against registered patterns.
@@ -36,7 +34,7 @@ export class ChannelRouter {
 
   constructor(
     private makeChannel: ChannelFactory = (channel) => new channel(),
-    private createMiddlewareRunner?: ChannelMiddlewareRunnerFactory
+    private createMiddlewareRunner?: ChannelMiddlewareRunnerFactory,
   ) {}
 
   /**

@@ -2,9 +2,7 @@ import { test } from '@japa/runner'
 import { configure } from '../index.js'
 
 test.group('configure', () => {
-  test('registers the provider, the assembler hook, and the channels directory', async ({
-    assert,
-  }) => {
+  test('registers the provider, the assembler hook, and the channels directory', async ({ assert }) => {
     const calls: unknown[][] = []
 
     await configure({

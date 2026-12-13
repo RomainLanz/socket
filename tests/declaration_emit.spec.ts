@@ -36,13 +36,10 @@ test.group('channel declaration emit', () => {
         output,
         'tests/fixtures/channel_declaration.ts',
       ],
-      { cwd: process.cwd() }
+      { cwd: process.cwd() },
     )
 
-    const declaration = await readFile(
-      join(output, 'tests/fixtures/channel_declaration.d.ts'),
-      'utf8'
-    )
+    const declaration = await readFile(join(output, 'tests/fixtures/channel_declaration.d.ts'), 'utf8')
     assert.include(declaration, 'export default class DeclarationChannel extends BaseChannel<')
     assert.include(declaration, 'sendMessage(')
     assert.include(declaration, 'export interface AppSocket')

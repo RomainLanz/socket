@@ -74,9 +74,7 @@ export class PresenceManager {
     }
 
     this.#deleteSocketPresence(socket, channel)
-    const stillPresent = [...(channelPresence?.values() ?? [])].some(
-      (other) => other.id === user?.id
-    )
+    const stillPresent = [...(channelPresence?.values() ?? [])].some((other) => other.id === user?.id)
     return stillPresent ? undefined : user
   }
 
@@ -184,10 +182,7 @@ export class PresenceManager {
     return this.#createSnapshot(channel, users)
   }
 
-  #createSnapshot(
-    channel: string,
-    connections: Array<[socketId: string, user: PresenceUser]>
-  ): PresenceData {
+  #createSnapshot(channel: string, connections: Array<[socketId: string, user: PresenceUser]>): PresenceData {
     const usersById = new Map<string, [socketId: string, user: PresenceUser]>()
 
     for (const connection of connections) {
@@ -210,7 +205,7 @@ export class PresenceManager {
 
   #compareConnections(
     [leftSocketId, leftUser]: [string, PresenceUser],
-    [rightSocketId, rightUser]: [string, PresenceUser]
+    [rightSocketId, rightUser]: [string, PresenceUser],
   ): number {
     const joinedAtDifference = leftUser.joinedAt.getTime() - rightUser.joinedAt.getTime()
     return joinedAtDifference || leftSocketId.localeCompare(rightSocketId)

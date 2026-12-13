@@ -1,5 +1,5 @@
-import { test } from '@japa/runner'
 import { memory } from '@boringnode/bus/transports/memory'
+import { test } from '@japa/runner'
 import { authenticateWithAdonisAuth, defineConfig } from '../index.js'
 import { makeHttpContext } from './helpers/http_context.js'
 
@@ -63,7 +63,7 @@ test.group('defineConfig', () => {
           presenceSockets() {
             return []
           },
-        }
+        },
       )
     })
 
@@ -71,9 +71,7 @@ test.group('defineConfig', () => {
     await bus!.close()
   })
 
-  test('should validate transport presence timeout at the socket bus boundary', async ({
-    assert,
-  }) => {
+  test('should validate transport presence timeout at the socket bus boundary', async ({ assert }) => {
     const { SocketBus } = await import('../src/socket_bus.js')
 
     assert.throws(
@@ -89,9 +87,9 @@ test.group('defineConfig', () => {
             presenceSockets() {
               return []
             },
-          }
+          },
         ),
-      'transport.presenceTimeout must be a positive duration'
+      'transport.presenceTimeout must be a positive duration',
     )
   })
 

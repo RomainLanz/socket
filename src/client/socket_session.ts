@@ -1,6 +1,6 @@
-import type { ConnectionState, EventHandler } from './types.js'
 import { SERVER_DISCONNECT_CODE, type ServerProtocolMessage } from '../shared_types.js'
 import { callClientHandler } from './callback.js'
+import type { ConnectionState, EventHandler } from './types.js'
 
 /** Close code browsers report when a connection fails without a close frame. */
 const ABNORMAL_CLOSURE_CODE = 1006
@@ -82,8 +82,7 @@ export class ClientSocketSession {
     this.#reconnectDelay = Math.max(0, options.reconnectDelay ?? 250)
     this.#reconnectMaxDelay = Math.max(this.#reconnectDelay, options.reconnectMaxDelay ?? 5000)
     this.#random = options.random ?? Math.random
-    this.#shouldReconnect =
-      options.shouldReconnect ?? ((event) => event.code !== SERVER_DISCONNECT_CODE)
+    this.#shouldReconnect = options.shouldReconnect ?? ((event) => event.code !== SERVER_DISCONNECT_CODE)
     this.#onConnected = options.onConnected
   }
 
@@ -114,8 +113,7 @@ export class ClientSocketSession {
     if (this.#lifecycle.kind === 'opened') return this.#lifecycle.deferred.promise
 
     const reconnectAttempt = this.#reconnectAttempt
-    const failedSocket =
-      this.#lifecycle.kind === 'failed' ? this.#lifecycle.connection.socket : null
+    const failedSocket = this.#lifecycle.kind === 'failed' ? this.#lifecycle.connection.socket : null
     if (this.#lifecycle.kind === 'waiting') clearTimeout(this.#lifecycle.timer)
 
     const connection = this.#startConnection(reconnectAttempt)
@@ -206,11 +204,7 @@ export class ClientSocketSession {
     const lifecycle = this.#lifecycle
     const shouldEmitDisconnect = this.state !== 'disconnected'
     if (lifecycle.kind === 'waiting') clearTimeout(lifecycle.timer)
-    if (
-      lifecycle.kind === 'opening' ||
-      lifecycle.kind === 'connecting' ||
-      lifecycle.kind === 'opened'
-    ) {
+    if (lifecycle.kind === 'opening' || lifecycle.kind === 'connecting' || lifecycle.kind === 'opened') {
       lifecycle.deferred.reject(new Error('Socket disconnected'))
     }
 
@@ -264,7 +258,7 @@ export class ClientSocketSession {
     message: Record<string, unknown>,
     timeout: number,
     resolve: (response: T) => void,
-    reject: (error: Error) => void
+    reject: (error: Error) => void,
   ): void {
     const socket = this.#connection?.socket
     if (socket?.readyState !== WebSocket.OPEN) {
@@ -392,10 +386,7 @@ export class ClientSocketSession {
   #scheduleReconnect(disconnected: DisconnectedLifecycle): void {
     if (!this.#autoReconnect || this.#lifecycle !== disconnected) return
 
-    const backoff = Math.min(
-      this.#reconnectDelay * 2 ** disconnected.reconnectAttempt,
-      this.#reconnectMaxDelay
-    )
+    const backoff = Math.min(this.#reconnectDelay * 2 ** disconnected.reconnectAttempt, this.#reconnectMaxDelay)
     const delay = backoff * (0.5 + this.#random() * 0.5)
     const waiting: WaitingLifecycle = {
       kind: 'waiting',

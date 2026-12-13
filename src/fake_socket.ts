@@ -57,7 +57,7 @@ export class SocketFake implements SocketEmissionSink {
     this.#assertEmitted(
       (emission) => emission.target === 'global' && emission.event === event,
       query,
-      `Expected socket event "${event}" to have been broadcasted`
+      `Expected socket event "${event}" to have been broadcasted`,
     )
   }
 
@@ -65,25 +65,23 @@ export class SocketFake implements SocketEmissionSink {
     this.#assertNotEmitted(
       (emission) => emission.target === 'global' && emission.event === event,
       query,
-      `Expected socket event "${event}" not to have been broadcasted`
+      `Expected socket event "${event}" not to have been broadcasted`,
     )
   }
 
   assertEmittedTo(channel: string, event: string, query?: SocketFakeEmissionQuery): void {
     this.#assertEmitted(
-      (emission) =>
-        emission.target === 'channel' && emission.channel === channel && emission.event === event,
+      (emission) => emission.target === 'channel' && emission.channel === channel && emission.event === event,
       query,
-      `Expected socket event "${event}" to have been emitted to channel "${channel}"`
+      `Expected socket event "${event}" to have been emitted to channel "${channel}"`,
     )
   }
 
   assertNotEmittedTo(channel: string, event: string, query?: SocketFakeEmissionQuery): void {
     this.#assertNotEmitted(
-      (emission) =>
-        emission.target === 'channel' && emission.channel === channel && emission.event === event,
+      (emission) => emission.target === 'channel' && emission.channel === channel && emission.event === event,
       query,
-      `Expected socket event "${event}" not to have been emitted to channel "${channel}"`
+      `Expected socket event "${event}" not to have been emitted to channel "${channel}"`,
     )
   }
 
@@ -103,7 +101,7 @@ export class SocketFake implements SocketEmissionSink {
   #assertEmitted(
     predicate: (emission: SocketFakeEmission) => boolean,
     query: SocketFakeEmissionQuery | undefined,
-    message: string
+    message: string,
   ): void {
     const matching = this.#emissions.filter((emission) => {
       return predicate(emission) && this.#matchesQuery(emission, query)
@@ -122,7 +120,7 @@ export class SocketFake implements SocketEmissionSink {
   #assertNotEmitted(
     predicate: (emission: SocketFakeEmission) => boolean,
     query: SocketFakeEmissionQuery | undefined,
-    message: string
+    message: string,
   ): void {
     const matching = this.#emissions.filter((emission) => {
       return predicate(emission) && this.#matchesQuery(emission, query)
@@ -178,9 +176,7 @@ export class SocketFake implements SocketEmissionSink {
         if (!query.except('except' in emission ? emission.except : undefined)) {
           return false
         }
-      } else if (
-        !isDeepStrictEqual(('except' in emission ? emission.except : undefined) ?? [], query.except)
-      ) {
+      } else if (!isDeepStrictEqual(('except' in emission ? emission.except : undefined) ?? [], query.except)) {
         return false
       }
     }

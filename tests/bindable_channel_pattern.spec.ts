@@ -19,10 +19,7 @@ test.group('BindableChannelPattern', () => {
     const pattern = BindableChannelPattern.parse('files/*')!
 
     assert.deepEqual(pattern.parameters, [{ name: 'wildcard', optional: false }])
-    assert.equal(
-      pattern.bind({ wildcard: 'images/avatars/ada.png' }),
-      'files/images/avatars/ada.png'
-    )
+    assert.equal(pattern.bind({ wildcard: 'images/avatars/ada.png' }), 'files/images/avatars/ada.png')
   })
 
   test('rejects values that cannot remain one ordinary segment', ({ assert }) => {
@@ -42,13 +39,10 @@ test.group('BindableChannelPattern', () => {
 
   test('client binding crosses the same validation seam', ({ assert }) => {
     assert.equal(buildChannelName('/chat/:roomId/', { roomId: 'general' }), 'chat/general')
-    assert.throws(
-      () => buildChannelName('chat/:roomId', { roomId: 'team/general' }),
-      'Invalid "roomId" parameter'
-    )
+    assert.throws(() => buildChannelName('chat/:roomId', { roomId: 'team/general' }), 'Invalid "roomId" parameter')
     assert.throws(
       () => buildChannelName('teams/:team?/rooms', { team: 'core' }),
-      'Unsupported generated channel pattern'
+      'Unsupported generated channel pattern',
     )
   })
 })

@@ -47,9 +47,7 @@ class FakeWebSocket {
 }
 
 test.group('client socket session', () => {
-  test('correlates ack frames and routes server event frames without a WebSocket server', async ({
-    assert,
-  }) => {
+  test('correlates ack frames and routes server event frames without a WebSocket server', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
@@ -78,10 +76,7 @@ test.group('client socket session', () => {
     sockets[0].emit('open')
     await connect
 
-    const request = session.sendRequest(
-      { type: 'message', channel: 'chat/general', event: 'ask' },
-      100
-    )
+    const request = session.sendRequest({ type: 'message', channel: 'chat/general', event: 'ask' }, 100)
 
     assert.deepEqual(JSON.parse(sockets[0].sent[0]), {
       id: '1',
@@ -92,14 +87,8 @@ test.group('client socket session', () => {
 
     sockets[0].emit('message', JSON.stringify({ id: '1', type: 'ack' }))
     sockets[0].emit('message', JSON.stringify({ id: '1', type: 'ack', ok: 'yes' }))
-    sockets[0].emit(
-      'message',
-      JSON.stringify({ id: '1', type: 'ack', ok: true, error: 'contradictory' })
-    )
-    sockets[0].emit(
-      'message',
-      JSON.stringify({ id: '1', type: 'ack', ok: true, data: { value: 42 } })
-    )
+    sockets[0].emit('message', JSON.stringify({ id: '1', type: 'ack', ok: true, error: 'contradictory' }))
+    sockets[0].emit('message', JSON.stringify({ id: '1', type: 'ack', ok: true, data: { value: 42 } }))
     assert.deepEqual(await request, { ok: true, data: { value: 42 } })
 
     const requestWithId = session.sendRequest({ id: 'caller-id', type: 'ping' }, 100)
@@ -108,10 +97,7 @@ test.group('client socket session', () => {
     assert.deepEqual(await requestWithId, { ok: true, data: undefined })
 
     const failedRequest = session.sendRequest({ type: 'ping' }, 100)
-    sockets[0].emit(
-      'message',
-      JSON.stringify({ id: '3', type: 'ack', ok: false, error: 'failed', data: null })
-    )
+    sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false, error: 'failed', data: null }))
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false }))
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false, error: 42 }))
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false, error: 'failed' }))
@@ -124,7 +110,7 @@ test.group('client socket session', () => {
         channel: 'chat/general',
         event: 'presence:update',
         data: { users: [] },
-      })
+      }),
     )
     sockets[0].emit(
       'message',
@@ -133,28 +119,19 @@ test.group('client socket session', () => {
         channel: 'chat/general',
         event: 'chat:message',
         data: { text: 'hello' },
-      })
+      }),
     )
-    sockets[0].emit(
-      'message',
-      JSON.stringify({ type: 'event', event: 'server:notice', data: { ok: true } })
-    )
+    sockets[0].emit('message', JSON.stringify({ type: 'event', event: 'server:notice', data: { ok: true } }))
     sockets[0].emit('message', 'not json')
     sockets[0].emit('message', JSON.stringify({ type: 'event', event: 42, data: 'ignored' }))
-    sockets[0].emit(
-      'message',
-      JSON.stringify({ type: 'event', channel: 42, event: 'server:notice', data: 'ignored' })
-    )
+    sockets[0].emit('message', JSON.stringify({ type: 'event', channel: 42, event: 'server:notice', data: 'ignored' }))
 
     assert.deepEqual(presenceUpdates, [{ users: [] }])
     assert.deepEqual(channelEvents, [{ event: 'chat:message', data: { text: 'hello' } }])
     assert.deepEqual(socketEvents, [{ ok: true }])
   })
 
-  test('isolates callback errors from connection state transitions', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('isolates callback errors from connection state transitions', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const reportedErrors: unknown[] = []
     const runtime = globalThis as typeof globalThis & { reportError?: (error: unknown) => void }
@@ -192,7 +169,7 @@ test.group('client socket session', () => {
     assert.deepEqual(observedStates, ['connecting', 'connected'])
     assert.deepEqual(
       reportedErrors.map((error) => (error as Error).message),
-      ['state callback failed', 'state callback failed', 'connect callback failed']
+      ['state callback failed', 'state callback failed', 'connect callback failed'],
     )
   })
 
@@ -234,7 +211,7 @@ test.group('client socket session', () => {
     assert.deepEqual(calls, ['rejecting', 'following'])
     assert.deepEqual(
       reportedErrors.map((error) => (error as Error).message),
-      ['async callback failed']
+      ['async callback failed'],
     )
   })
 
@@ -320,9 +297,7 @@ test.group('client socket session', () => {
     await assert.rejects(() => request, 'Socket disconnected')
   })
 
-  test('stops opening when a connected state callback disconnects reentrantly', async ({
-    assert,
-  }) => {
+  test('stops opening when a connected state callback disconnects reentrantly', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
     let connectedCalls = 0
     const session = new ClientSocketSession({
@@ -363,9 +338,7 @@ test.group('client socket session', () => {
     assert.equal(connectedCalls, 1)
   })
 
-  test('stops before creating a WebSocket when a connecting callback disconnects', async ({
-    assert,
-  }) => {
+  test('stops before creating a WebSocket when a connecting callback disconnects', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
     const states: string[] = []
     const events: string[] = []
@@ -390,9 +363,7 @@ test.group('client socket session', () => {
     assert.lengthOf(sockets, 0)
   })
 
-  test('replaces a failed attempt even when its close event has not arrived', async ({
-    assert,
-  }) => {
+  test('replaces a failed attempt even when its close event has not arrived', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
@@ -451,10 +422,7 @@ test.group('client socket session', () => {
     session.disconnect()
   })
 
-  test('keeps manual disconnect terminal during an automatic retry', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('keeps manual disconnect terminal during an automatic retry', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
@@ -483,10 +451,7 @@ test.group('client socket session', () => {
     assert.equal(session.state, 'disconnected')
   })
 
-  test('consults shouldReconnect when an automatic retry errors before closing', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('consults shouldReconnect when an automatic retry errors before closing', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const codes: Array<number | undefined> = []
     const session = new ClientSocketSession({
@@ -522,10 +487,7 @@ test.group('client socket session', () => {
     assert.equal(session.state, 'disconnected')
   })
 
-  test('consults shouldReconnect when an automatic retry closes without an error', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('consults shouldReconnect when an automatic retry closes without an error', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
@@ -554,10 +516,7 @@ test.group('client socket session', () => {
     assert.equal(session.state, 'disconnected')
   })
 
-  test('consults shouldReconnect when an automatic retry cannot create a WebSocket', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('consults shouldReconnect when an automatic retry cannot create a WebSocket', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const codes: Array<number | undefined> = []
     const session = new ClientSocketSession({
@@ -681,10 +640,7 @@ test.group('client socket session', () => {
     assert.isTrue(session.connected)
   })
 
-  test('preserves retry backoff when a connected callback closes reentrantly', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('preserves retry backoff when a connected callback closes reentrantly', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const retryTimers: Array<{ delay: number; run(): void }> = []
     const originalSetTimeout = globalThis.setTimeout
@@ -723,14 +679,11 @@ test.group('client socket session', () => {
 
     assert.deepEqual(
       retryTimers.map((timer) => timer.delay),
-      [1, 2, 4]
+      [1, 2, 4],
     )
   })
 
-  test('bounds service restart jitter between half and all of the backoff', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('bounds service restart jitter between half and all of the backoff', async ({ assert, cleanup }) => {
     const delays: number[] = []
     const originalSetTimeout = globalThis.setTimeout
     cleanup(() => {
@@ -801,9 +754,7 @@ test.group('client socket session', () => {
     assert.equal(scheduledRetries, 0)
   })
 
-  test('does not let a failed reconnect tear down a newer connection attempt', async ({
-    assert,
-  }) => {
+  test('does not let a failed reconnect tear down a newer connection attempt', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',

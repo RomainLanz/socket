@@ -1,10 +1,10 @@
-import { test } from '@japa/runner'
 import { AppFactory } from '@adonisjs/core/factories/app'
 import { setApp } from '@adonisjs/core/services/app'
+import { test } from '@japa/runner'
+import { configure } from '../index.js'
+import SocketProvider from '../providers/socket_provider.js'
 import type { ContainerBindings } from '@adonisjs/core/types'
 import type { AppEnvironments } from '@adonisjs/core/types/app'
-import SocketProvider from '../providers/socket_provider.js'
-import { configure } from '../index.js'
 
 async function configuredProviderEnvironments(): Promise<AppEnvironments[]> {
   let environments: AppEnvironments[] = []
