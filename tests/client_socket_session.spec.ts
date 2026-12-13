@@ -1,31 +1,17 @@
 import { test } from '@japa/runner'
 import { ClientSocketSession } from '../src/client/socket_session.js'
 import { SERVICE_RESTART_CODE } from '../src/shared_types.js'
+import { replaceGlobal } from './helpers/replace_global.js'
 
-type FakeWebSocketListener = (event: { data?: unknown; code?: number }) => void
-
-class FakeWebSocket {
+/** Browser WebSocket double that each test drives by hand. */
+class FakeWebSocket extends EventTarget {
   static readonly OPEN = 1
 
   readonly sent: string[] = []
-  readonly url: string
   readyState = FakeWebSocket.OPEN
-  #listeners = new Map<string, Set<FakeWebSocketListener>>()
 
-  constructor(url: string) {
-    this.url = url
-  }
-
-  addEventListener(event: string, listener: FakeWebSocketListener): void {
-    if (!this.#listeners.has(event)) {
-      this.#listeners.set(event, new Set())
-    }
-
-    this.#listeners.get(event)!.add(listener)
-  }
-
-  removeEventListener(event: string, listener: FakeWebSocketListener): void {
-    this.#listeners.get(event)?.delete(listener)
+  constructor(readonly url: string) {
+    super()
   }
 
   send(data: string): void {
@@ -38,11 +24,12 @@ class FakeWebSocket {
   }
 
   emit(event: string, data?: unknown): void {
-    this.#listeners.get(event)?.forEach((listener) => listener({ data }))
+    this.dispatchEvent(new MessageEvent(event, { data }))
   }
 
+  // A plain event with a code: some tests remove the global CloseEvent, as on React Native.
   emitClose(code: number): void {
-    this.#listeners.get('close')?.forEach((listener) => listener({ code }))
+    this.dispatchEvent(Object.assign(new Event('close'), { code }))
   }
 }
 
@@ -56,7 +43,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -91,19 +78,22 @@ test.group('client socket session', () => {
     sockets[0].emit('message', JSON.stringify({ id: '1', type: 'ack', ok: 'yes' }))
     sockets[0].emit('message', JSON.stringify({ id: '1', type: 'ack', ok: true, error: 'contradictory' }))
     sockets[0].emit('message', JSON.stringify({ id: '1', type: 'ack', ok: true, data: { value: 42 } }))
-    assert.deepEqual(await request, { ok: true, data: { value: 42 } })
+    const reply = await request
+    assert.deepEqual(reply, { ok: true, data: { value: 42 } })
 
     const requestWithId = session.sendRequest({ id: 'caller-id', type: 'unsubscribe', channel: 'chat/general' }, 100)
     assert.deepEqual(JSON.parse(sockets[0].sent[1]), { id: '2', type: 'unsubscribe', channel: 'chat/general' })
     sockets[0].emit('message', JSON.stringify({ id: '2', type: 'ack', ok: true }))
-    assert.deepEqual(await requestWithId, { ok: true, data: undefined })
+    const replyWithId = await requestWithId
+    assert.deepEqual(replyWithId, { ok: true, data: undefined })
 
     const failedRequest = session.sendRequest({ type: 'unsubscribe', channel: 'chat/general' }, 100)
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false, error: 'failed', data: null }))
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false }))
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false, error: 42 }))
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false, error: 'failed' }))
-    assert.deepEqual(await failedRequest, { ok: false, error: 'failed' })
+    const failedReply = await failedRequest
+    assert.deepEqual(failedReply, { ok: false, error: 'failed' })
 
     sockets[0].emit(
       'message',
@@ -136,12 +126,7 @@ test.group('client socket session', () => {
   test('isolates callback errors from connection state transitions', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const reportedErrors: unknown[] = []
-    const runtime = globalThis as typeof globalThis & { reportError?: (error: unknown) => void }
-    const previousReportError = runtime.reportError
-    runtime.reportError = (error) => reportedErrors.push(error)
-    cleanup(() => {
-      runtime.reportError = previousReportError
-    })
+    cleanup(replaceGlobal('reportError', (error: unknown) => reportedErrors.push(error)))
 
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
@@ -149,7 +134,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -172,7 +157,7 @@ test.group('client socket session', () => {
     assert.isTrue(session.connected)
     assert.deepEqual(observedStates, ['connecting', 'connected'])
     assert.deepEqual(
-      reportedErrors.map((error) => (error as Error).message),
+      reportedErrors.map((error) => (error instanceof Error ? error.message : error)),
       ['state callback failed', 'state callback failed', 'connect callback failed'],
     )
   })
@@ -183,12 +168,7 @@ test.group('client socket session', () => {
   }) => {
     const sockets: FakeWebSocket[] = []
     const reportedErrors: unknown[] = []
-    const runtime = globalThis as typeof globalThis & { reportError?: (error: unknown) => void }
-    const previousReportError = runtime.reportError
-    runtime.reportError = (error) => reportedErrors.push(error)
-    cleanup(() => {
-      runtime.reportError = previousReportError
-    })
+    cleanup(replaceGlobal('reportError', (error: unknown) => reportedErrors.push(error)))
 
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
@@ -196,7 +176,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -216,7 +196,7 @@ test.group('client socket session', () => {
 
     assert.deepEqual(calls, ['rejecting', 'following'])
     assert.deepEqual(
-      reportedErrors.map((error) => (error as Error).message),
+      reportedErrors.map((error) => (error instanceof Error ? error.message : error)),
       ['async callback failed'],
     )
   })
@@ -237,7 +217,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -261,7 +241,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -297,7 +277,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -321,7 +301,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
       onConnected() {
         connectedCalls += 1
@@ -366,7 +346,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -397,7 +377,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -430,7 +410,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -460,7 +440,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -498,7 +478,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -533,7 +513,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -574,7 +554,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -591,11 +571,7 @@ test.group('client socket session', () => {
   })
 
   test('reports abnormal closures without a global CloseEvent', async ({ assert, cleanup }) => {
-    const closeEvent = globalThis.CloseEvent
-    Reflect.deleteProperty(globalThis, 'CloseEvent')
-    cleanup(() => {
-      globalThis.CloseEvent = closeEvent
-    })
+    cleanup(replaceGlobal('CloseEvent', undefined))
 
     const sockets: FakeWebSocket[] = []
     const events: Array<Pick<CloseEvent, 'code' | 'wasClean'>> = []
@@ -613,7 +589,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -641,7 +617,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -669,7 +645,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -694,7 +670,6 @@ test.group('client socket session', () => {
   test('preserves retry backoff when a connected callback closes reentrantly', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const retryTimers: Array<{ delay: number; run(): void }> = []
-    const originalSetTimeout = globalThis.setTimeout
 
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
@@ -705,18 +680,17 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
-    cleanup(() => {
-      globalThis.setTimeout = originalSetTimeout
-    })
-    globalThis.setTimeout = ((handler: () => void, timeout?: number) => {
-      retryTimers.push({ delay: Number(timeout), run: handler })
+    cleanup(
+      replaceGlobal('setTimeout', (handler: () => void, timeout?: number) => {
+        retryTimers.push({ delay: Number(timeout), run: handler })
 
-      return Object.create(null) as ReturnType<typeof setTimeout>
-    }) as typeof setTimeout
+        return Object.create(null)
+      }),
+    )
     session.onStateChange((state) => {
       if (state === 'connected' && sockets.length === 3) {
         sockets[2].emit('close')
@@ -740,15 +714,13 @@ test.group('client socket session', () => {
 
   test('bounds service restart jitter between half and all of the backoff', async ({ assert, cleanup }) => {
     const delays: number[] = []
-    const originalSetTimeout = globalThis.setTimeout
-    cleanup(() => {
-      globalThis.setTimeout = originalSetTimeout
-    })
-    globalThis.setTimeout = ((_handler: () => void, timeout?: number) => {
-      delays.push(Number(timeout))
+    cleanup(
+      replaceGlobal('setTimeout', (_handler: () => void, timeout?: number) => {
+        delays.push(Number(timeout))
 
-      return Object.create(null) as ReturnType<typeof setTimeout>
-    }) as typeof setTimeout
+        return Object.create(null)
+      }),
+    )
 
     for (const random of [0, 1]) {
       const sockets: FakeWebSocket[] = []
@@ -762,7 +734,7 @@ test.group('client socket session', () => {
           const socket = new FakeWebSocket(url)
           sockets.push(socket)
 
-          return socket as unknown as WebSocket
+          return socket
         },
       })
 
@@ -786,7 +758,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 
@@ -798,15 +770,13 @@ test.group('client socket session', () => {
     await connection
 
     let scheduledRetries = 0
-    const originalSetTimeout = globalThis.setTimeout
-    cleanup(() => {
-      globalThis.setTimeout = originalSetTimeout
-    })
-    globalThis.setTimeout = ((_handler: () => void, _timeout?: number) => {
-      scheduledRetries += 1
+    cleanup(
+      replaceGlobal('setTimeout', () => {
+        scheduledRetries += 1
 
-      return Object.create(null) as ReturnType<typeof setTimeout>
-    }) as typeof setTimeout
+        return Object.create(null)
+      }),
+    )
 
     session.disconnect()
     session.disconnect()
@@ -827,7 +797,7 @@ test.group('client socket session', () => {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
 
-        return socket as unknown as WebSocket
+        return socket
       },
     })
 

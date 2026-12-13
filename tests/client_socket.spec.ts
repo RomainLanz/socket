@@ -5,6 +5,9 @@ import { BaseChannel } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
 import { resolveChannel, Socket as ClientSocket } from '../src/client/socket.js'
 import { SERVICE_RESTART_CODE, type ServerProtocolMessage } from '../src/shared_types.js'
+import { RecordingLogger } from './helpers/logger.js'
+import { present } from './helpers/present.js'
+import { replaceGlobal } from './helpers/replace_global.js'
 import { SocketService } from './helpers/socket_service.js'
 import type { ChannelAck, PresenceData } from '../src/client/types.js'
 
@@ -128,8 +131,6 @@ function broadcastChannelEvent(wsServer: WebSocketServer, channel: string, event
 
 function mockWebSockets(cleanup: (restore: () => void) => void) {
   const sockets: FakeBrowserWebSocket[] = []
-  const runtime = globalThis as unknown as { WebSocket: unknown }
-  const original = runtime.WebSocket
 
   class FakeBrowserWebSocket extends EventTarget {
     static readonly OPEN = 1
@@ -151,10 +152,7 @@ function mockWebSockets(cleanup: (restore: () => void) => void) {
     }
   }
 
-  runtime.WebSocket = FakeBrowserWebSocket
-  cleanup(() => {
-    runtime.WebSocket = original
-  })
+  cleanup(replaceGlobal('WebSocket', FakeBrowserWebSocket))
 
   return sockets
 }
@@ -172,10 +170,11 @@ test.group('client socket', () => {
     ]) {
       const client = new ClientSocket({ url, path: '/custom', autoReconnect: false })
       const connection = client.connect()
-      sockets.at(-1)!.dispatchEvent(new Event('open'))
+      const socket = present(sockets.at(-1))
+      socket.dispatchEvent(new Event('open'))
       await connection
       client.disconnect()
-      assert.equal(sockets.at(-1)!.url, expected)
+      assert.equal(socket.url, expected)
     }
 
     const invalidClient = new ClientSocket({ url: 'ftp://example.com', autoReconnect: false })
@@ -313,7 +312,7 @@ test.group('client socket', () => {
     })
     const router = new ChannelRouter()
     router.register(SlowChannel)
-    await socketService.boot({ httpServer, config: {}, channelRouter: router, logger: { warn() {}, info() {} } as any })
+    await socketService.boot({ httpServer, config: {}, channelRouter: router, logger: new RecordingLogger() })
     const port = await listen(httpServer)
 
     const client = new ClientSocket({
@@ -449,13 +448,8 @@ test.group('client socket', () => {
   }).timeout(10_000)
 
   test('passes rejected automatic resubscriptions to the configured handler', async ({ assert, cleanup }) => {
-    const runtime = globalThis as typeof globalThis & { reportError?: (error: unknown) => void }
-    const previousReportError = runtime.reportError
     const reportedErrors: unknown[] = []
-    runtime.reportError = (error) => reportedErrors.push(error)
-    cleanup(() => {
-      runtime.reportError = previousReportError
-    })
+    cleanup(replaceGlobal('reportError', (error: unknown) => reportedErrors.push(error)))
 
     const subscriptionErrors: Array<{ channel: string; error: Error }> = []
     const firstHttpServer = createServer()
@@ -566,7 +560,7 @@ test.group('client socket', () => {
       httpServer,
       config: {},
       channelRouter: new ChannelRouter(),
-      logger: { warn() {}, info() {} } as any,
+      logger: new RecordingLogger(),
     })
     const port = await listen(httpServer)
 
@@ -655,10 +649,8 @@ test.group('client socket', () => {
       await client.connect()
       const channel = await client[resolveChannel]('chat/general').subscribe()
 
-      assert.deepEqual(await channel.sendWithAck('message'), {
-        ok: false,
-        error: 'domain value',
-      })
+      const reply = await channel.sendWithAck('message')
+      assert.deepEqual(reply, { ok: false, error: 'domain value' })
     } finally {
       client.disconnect()
       await closeWsServer(wsServer)
@@ -698,7 +690,8 @@ test.group('client socket', () => {
       await client.connect()
       const channel = await client[resolveChannel]('chat/general').subscribe()
 
-      assert.deepEqual(await channel.sendWithAck('message'), domainPayload)
+      const reply = await channel.sendWithAck('message')
+      assert.deepEqual(reply, domainPayload)
     } finally {
       client.disconnect()
       await closeWsServer(wsServer)
@@ -1031,7 +1024,7 @@ test.group('client socket', () => {
     const socketService = new SocketService()
     const router = new ChannelRouter()
     router.register(NewsChannel)
-    await socketService.boot({ httpServer, config: {}, channelRouter: router, logger: { warn() {}, info() {} } as any })
+    await socketService.boot({ httpServer, config: {}, channelRouter: router, logger: new RecordingLogger() })
     const port = await listen(httpServer)
     const client = new ClientSocket({ url: `http://127.0.0.1:${port}`, autoReconnect: false })
     const items: unknown[] = []

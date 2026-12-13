@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import { Channel, type ChannelTransport } from '../src/client/channel.js'
+import { replaceGlobal } from './helpers/replace_global.js'
 import type { ChannelAck, ChannelContract, EventHandler } from '../src/client/types.js'
 
 class FakeTransport implements ChannelTransport {
@@ -107,13 +108,8 @@ test.group('client channel callback isolation', () => {
   })
 
   test('isolates presence and event callbacks after committing presence state', async ({ assert, cleanup }) => {
-    const runtime = globalThis as typeof globalThis & { reportError?: (error: unknown) => void }
-    const previousReportError = runtime.reportError
     const reportedErrors: unknown[] = []
-    runtime.reportError = (error) => reportedErrors.push(error)
-    cleanup(() => {
-      runtime.reportError = previousReportError
-    })
+    cleanup(replaceGlobal('reportError', (error: unknown) => reportedErrors.push(error)))
 
     const transport = new FakeTransport()
     const order: string[] = []
@@ -158,25 +154,18 @@ test.group('client channel callback isolation', () => {
     )
     assert.deepEqual(order, ['here:1', 'joining:1', 'leaving:1', 'here:1', 'first listener', 'second listener'])
     assert.deepEqual(
-      reportedErrors.map((error) => (error as Error).message),
+      reportedErrors.map((error) => (error instanceof Error ? error.message : error)),
       ['here failed', 'leaving failed', 'here failed', 'listener failed', 'joining failed'],
     )
   })
 
   test('isolates callbacks when reading the global error reporter throws', async ({ assert, cleanup }) => {
-    const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'reportError')
+    cleanup(replaceGlobal('reportError', undefined))
     Object.defineProperty(globalThis, 'reportError', {
       configurable: true,
       get() {
         throw new Error('reporter getter failed')
       },
-    })
-    cleanup(() => {
-      if (previousDescriptor) {
-        Object.defineProperty(globalThis, 'reportError', previousDescriptor)
-      } else {
-        Reflect.deleteProperty(globalThis, 'reportError')
-      }
     })
 
     const transport = new FakeTransport()

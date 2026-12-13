@@ -3,26 +3,25 @@ import { StrictMode, createElement, useEffect, useLayoutEffect } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { computed, createRenderer, defineComponent, h, onMounted, onUnmounted, watch } from 'vue'
 import { BaseChannel } from '../src/base_channel.js'
-import { Channel, type ChannelTransport } from '../src/client/channel.js'
-import { acquireChannel, acquireSocketOwnership } from '../src/client/framework.js'
+import { acquireChannel, acquireSocketOwnership, type FrameworkChannel } from '../src/client/framework.js'
 import { createSocketHooks } from '../src/client/react.js'
-import { resolveChannel, Socket } from '../src/client/socket.js'
+import { Socket } from '../src/client/socket.js'
 import { createSocketComposables } from '../src/client/vue.js'
 import { onMessage } from '../src/decorators.js'
-import type { ChannelAck, ConnectionState, EventHandler, SubscribeResult } from '../src/client/types.js'
-import type { ClientRequestMessage } from '../src/shared_types.js'
+import { present } from './helpers/present.js'
+import { replaceGlobal } from './helpers/replace_global.js'
 
 class ChatChannel extends BaseChannel<unknown, { message: { id: string; body: string }; typing: { user: string } }> {
   @onMessage('send')
-  send(_socket: unknown, _payload: { body: string }): { accepted: true } {
-    return { accepted: true }
+  send(_socket: unknown, _payload: { body: string }) {
+    return { accepted: true } as const
   }
 }
 
 class PersonPresenceChannel extends BaseChannel<unknown, { presence: { online: boolean } }> {
   @onMessage('ping')
-  ping(_socket: unknown, _payload: { at: number }): { accepted: true } {
-    return { accepted: true }
+  ping(_socket: unknown, _payload: { at: number }) {
+    return { accepted: true } as const
   }
 }
 
@@ -55,8 +54,8 @@ const react = createSocketHooks<AppSocket>()
 const vue = createSocketComposables<AppSocket>()
 
 function assertFrameworkTypes() {
-  const reactChannel = react.useChannel('chat/:room', { room: 'general' })!
-  reactChannel.send('send', { body: 'hello' })
+  const reactChannel = react.useChannel('chat/:room', { room: 'general' })
+  reactChannel?.send('send', { body: 'hello' })
   react.useChannelEvent('chat/:room', { room: 'general' }, 'message', (message) => message.id)
   // @ts-expect-error generated channel patterns stay strict
   react.useChannel('missing')
@@ -124,235 +123,18 @@ function assertFrameworkPatternUnions(pattern: 'chat/:room' | 'admin/people/:per
 
 void [assertFrameworkTypes, assertFrameworkPatternUnions]
 
-class FakeChannel {
-  active = false
-  subscribed = false
-  subscribeCalls = 0
-  unsubscribeCalls = 0
-  unsubscribeGate: Promise<void> | undefined
-  managedSubscriptions = 0
-  listeners = new Map<string, Set<EventHandler<any>>>()
-
-  constructor(
-    readonly name: string,
-    private isConnected: () => boolean,
-  ) {}
-
-  async subscribe(): Promise<this> {
-    this.subscribeCalls++
-    this.subscribed = true
-    this.active = true
-
-    return this
-  }
-
-  async unsubscribe(): Promise<void> {
-    this.unsubscribeCalls++
-    await this.unsubscribeGate
-    this.subscribed = false
-    this.active = false
-    this.listeners.clear()
-  }
-
-  listen(event: string, handler: EventHandler<any>): this {
-    const handlers = this.listeners.get(event) ?? new Set()
-    handlers.add(handler)
-    this.listeners.set(event, handlers)
-
-    return this
-  }
-
-  $listen(event: string, handler: EventHandler<any>): void {
-    this.listen(event, handler)
-  }
-
-  stopListening(event: string, handler?: EventHandler<any>): this {
-    if (handler) {
-      this.listeners.get(event)?.delete(handler)
-    } else {
-      this.listeners.delete(event)
-    }
-
-    return this
-  }
-
-  $stopListening(event: string, handler: EventHandler<any>): void {
-    this.stopListening(event, handler)
-  }
-
-  emit(event: string, data: unknown): void {
-    for (const handler of this.listeners.get(event) ?? []) {
-      handler(data)
-    }
-  }
-
-  $acquire(): { ready: Promise<FakeChannel>; release: () => Promise<void> } {
-    this.managedSubscriptions++
-    const ready = this.isConnected() ? this.subscribe() : Promise.resolve(this)
-    let released = false
-
-    return {
-      ready,
-      release: async () => {
-        if (released) {
-          return
-        }
-
-        released = true
-        this.managedSubscriptions--
-
-        if (this.managedSubscriptions === 0) {
-          await this.unsubscribe()
-        }
-      },
-    }
-  }
-}
-
-class FakeSocket {
-  connected = true
-  state: ConnectionState = 'connected'
-  connectCalls = 0
-  disconnectCalls = 0
-  channels = new Map<string, FakeChannel>()
-  stateHandlers = new Set<EventHandler<ConnectionState>>()
-
-  channel(name: string): FakeChannel {
-    let channel = this.channels.get(name)
-
-    if (!channel) {
-      channel = new FakeChannel(name, () => this.connected)
-      this.channels.set(name, channel)
-    }
-
-    return channel
-  }
-
-  [resolveChannel](name: string): FakeChannel {
-    return this.channel(name)
-  }
-
-  onStateChange(handler: EventHandler<ConnectionState>): () => void {
-    this.stateHandlers.add(handler)
-
-    return () => this.stateHandlers.delete(handler)
-  }
-
-  async connect(): Promise<void> {
-    this.connectCalls++
-    this.setState('connected')
-  }
-
-  disconnect(): void {
-    this.disconnectCalls++
-    this.setState('disconnected')
-  }
-
-  setState(state: ConnectionState): void {
-    this.state = state
-    this.connected = state === 'connected'
-
-    for (const handler of this.stateHandlers) {
-      handler(state)
-    }
-
-    if (this.connected) {
-      for (const channel of this.channels.values()) {
-        if (channel.managedSubscriptions > 0 && !channel.active) {
-          void channel.subscribe()
-        }
-      }
-    }
-  }
-}
-
-function managedSocket(fake: FakeSocket): Socket<AppSocket> {
-  return fake as unknown as Socket<AppSocket>
-}
-
 async function flushTransitions(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0))
   await Promise.resolve()
-}
-
-class CoreTransport implements ChannelTransport {
-  connected = true
-  subscribeCalls = 0
-  unsubscribeCalls = 0
-  subscribeReplies: Array<Promise<SubscribeResult>> = []
-  unsubscribeReplies: Array<Promise<unknown>> = []
-  listeners = new Map<string, Set<EventHandler<any>>>()
-
-  request: ChannelTransport['request'] = (_message, _timeout, resolve, reject) => {
-    this.subscribeCalls++
-    const reply = this.subscribeReplies.shift()
-
-    if (reply) {
-      void reply.then(resolve, reject)
-    } else {
-      resolve({ ok: true })
-    }
-  }
-
-  sendRequest(message: ClientRequestMessage): Promise<ChannelAck> {
-    if (message.type === 'unsubscribe') {
-      this.unsubscribeCalls++
-
-      return (this.unsubscribeReplies.shift() ?? Promise.resolve({ ok: true })) as Promise<ChannelAck>
-    }
-
-    return Promise.resolve({ ok: true })
-  }
-
-  send(): void {}
-
-  onInternal<T>(event: string, handler: EventHandler<T>): void {
-    const handlers = this.listeners.get(event) ?? new Set()
-    handlers.add(handler)
-    this.listeners.set(event, handlers)
-  }
-
-  offInternal<T>(event: string, handler: EventHandler<T>): void {
-    this.listeners.get(event)?.delete(handler)
-  }
-
-  emit(event: string, data: unknown): void {
-    for (const handler of this.listeners.get(event) ?? []) {
-      handler(data)
-    }
-  }
-}
-
-class CoreSocket {
-  readonly channelInstance: Channel<any>
-
-  constructor(readonly transport: CoreTransport) {
-    this.channelInstance = new Channel<any>('chat/general', transport)
-  }
-
-  get connected(): boolean {
-    return this.transport.connected
-  }
-
-  channel(): Channel<any> {
-    return this.channelInstance
-  }
-
-  [resolveChannel](): Channel<any> {
-    return this.channelInstance
-  }
-}
-
-function coreSocket(fake: CoreSocket): Socket<AppSocket> {
-  return fake as unknown as Socket<AppSocket>
 }
 
 class BrowserWebSocket {
   static readonly OPEN = 1
   readyState = 0
   readonly requests: string[] = []
+  autoReplySubscribe = true
   autoReplyUnsubscribe = true
-  #pendingUnsubscribes: string[] = []
+  #pendingAcks: string[] = []
   #listeners = new Map<string, Set<(event: { data?: string }) => void>>()
 
   addEventListener(event: string, listener: (event: { data?: string }) => void): void {
@@ -378,23 +160,30 @@ class BrowserWebSocket {
     const message = JSON.parse(raw) as { id: string; type: string }
     this.requests.push(message.type)
 
-    if (message.type === 'subscribe' || (message.type === 'unsubscribe' && this.autoReplyUnsubscribe)) {
-      queueMicrotask(() => {
-        this.#emit('message', {
-          data: JSON.stringify({ id: message.id, type: 'ack', ok: true }),
-        })
-      })
-    } else if (message.type === 'unsubscribe') {
-      this.#pendingUnsubscribes.push(message.id)
+    if (message.type !== 'subscribe' && message.type !== 'unsubscribe') {
+      return
+    }
+
+    const autoReply = message.type === 'subscribe' ? this.autoReplySubscribe : this.autoReplyUnsubscribe
+
+    if (autoReply) {
+      queueMicrotask(() => this.#ack(message.id))
+    } else {
+      this.#pendingAcks.push(message.id)
     }
   }
 
-  replyToUnsubscribe(): void {
-    const id = this.#pendingUnsubscribes.shift()
+  /** Acknowledges the oldest subscribe or unsubscribe request still waiting for a reply. */
+  replyToPending(): void {
+    const id = this.#pendingAcks.shift()
 
     if (id) {
-      this.#emit('message', { data: JSON.stringify({ id, type: 'ack', ok: true }) })
+      this.#ack(id)
     }
+  }
+
+  #ack(id: string): void {
+    this.#emit('message', { data: JSON.stringify({ id, type: 'ack', ok: true }) })
   }
 
   serverEvent(channel: string, event: string, data: unknown): void {
@@ -411,23 +200,30 @@ class BrowserWebSocket {
 }
 
 /** Replaces the global WebSocket with BrowserWebSocket doubles. */
-function installBrowserWebSocket(): { browserSockets: BrowserWebSocket[]; restore: () => void } {
-  const runtime = globalThis as unknown as { WebSocket: unknown }
-  const OriginalWebSocket = runtime.WebSocket
+function installBrowserWebSocket() {
   const browserSockets: BrowserWebSocket[] = []
-  runtime.WebSocket = class extends BrowserWebSocket {
-    constructor() {
-      super()
-      browserSockets.push(this)
-    }
-  }
 
-  return {
-    browserSockets,
-    restore: () => {
-      runtime.WebSocket = OriginalWebSocket
+  const restore = replaceGlobal(
+    'WebSocket',
+    class extends BrowserWebSocket {
+      constructor() {
+        super()
+        browserSockets.push(this)
+      }
     },
-  }
+  )
+
+  return { browserSockets, restore }
+}
+
+/** Connects a client socket through a new BrowserWebSocket double. */
+async function connectSocket(browserSockets: BrowserWebSocket[]) {
+  const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
+  const connection = socket.connect()
+  present(browserSockets.at(-1)).open()
+  await connection
+
+  return socket
 }
 
 function presenceUpdate(channel: string) {
@@ -442,7 +238,7 @@ function presenceUpdate(channel: string) {
  * Mounts a component that provides `socket` to a child running `setup`,
  * with a renderer that creates no DOM.
  */
-function mountVue(socket: Socket<AppSocket>, setup: () => void): { unmount: () => void } {
+function mountVue(socket: Socket<AppSocket>, setup: () => void) {
   const renderer = createRenderer<object, object>({
     insert() {},
     remove() {},
@@ -480,161 +276,177 @@ function mountVue(socket: Socket<AppSocket>, setup: () => void): { unmount: () =
 }
 
 test.group('framework channel lifecycle', () => {
-  test('shares subscriptions and listeners until the final lease is released', async ({ assert }) => {
-    const fake = new FakeSocket()
-    const first = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
-    const second = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
-    const channel = fake.channel('chat/general')
+  test('shares subscriptions and listeners until the final lease is released', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = await connectSocket(browserSockets)
+    const browser = browserSockets[0]
+    const first = acquireChannel(socket, 'chat/:room', { room: 'general' })
+    const second = acquireChannel(socket, 'chat/:room', { room: 'general' })
     const messages: string[] = []
 
     first.lease.listen('message', (message: { body: string }) => messages.push(`first:${message.body}`))
     second.lease.listen('message', (message: { body: string }) => messages.push(`second:${message.body}`))
     await flushTransitions()
 
-    assert.equal(channel.subscribeCalls, 1)
-    channel.emit('message', { body: 'one' })
+    assert.deepEqual(browser.requests, ['subscribe'])
+    browser.serverEvent('chat/general', 'message', { body: 'one' })
     assert.deepEqual(messages, ['first:one', 'second:one'])
 
     first.lease.release()
     await flushTransitions()
-    assert.equal(channel.unsubscribeCalls, 0)
-    channel.emit('message', { body: 'two' })
+    assert.deepEqual(browser.requests, ['subscribe'])
+    browser.serverEvent('chat/general', 'message', { body: 'two' })
     assert.deepEqual(messages, ['first:one', 'second:one', 'second:two'])
 
     second.lease.release()
     await flushTransitions()
-    assert.equal(channel.unsubscribeCalls, 1)
-    assert.equal(fake.stateHandlers.size, 0)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe'])
+    socket.disconnect()
   })
 
-  test('coalesces teardown and reacquisition in the same turn', async ({ assert }) => {
-    const fake = new FakeSocket()
-    const first = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
+  test('coalesces teardown and reacquisition in the same turn', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = await connectSocket(browserSockets)
+    const first = acquireChannel(socket, 'chat/:room', { room: 'general' })
     await flushTransitions()
 
     first.lease.release()
-    const second = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
+    const second = acquireChannel(socket, 'chat/:room', { room: 'general' })
     await flushTransitions()
 
-    const channel = fake.channel('chat/general')
-    assert.equal(channel.subscribeCalls, 1)
-    assert.equal(channel.unsubscribeCalls, 0)
+    assert.deepEqual(browserSockets[0].requests, ['subscribe'])
 
     second.lease.release()
     await flushTransitions()
+    socket.disconnect()
   })
 
-  test('waits for a borrowed socket to connect before subscribing', async ({ assert }) => {
-    const fake = new FakeSocket()
-    fake.setState('disconnected')
-    const acquired = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
+  test('waits for a borrowed socket to connect before subscribing', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
+    const acquired = acquireChannel(socket, 'chat/:room', { room: 'general' })
     await flushTransitions()
-    assert.equal(fake.channel('chat/general').subscribeCalls, 0)
+    assert.lengthOf(browserSockets, 0)
 
-    fake.setState('connected')
+    const connection = socket.connect()
+    browserSockets[0].open()
+    await connection
     await flushTransitions()
-    assert.equal(fake.channel('chat/general').subscribeCalls, 1)
+    assert.deepEqual(browserSockets[0].requests, ['subscribe'])
 
     acquired.lease.release()
     await flushTransitions()
+    socket.disconnect()
   })
 
-  test('connects owned sockets without disconnecting strict-mode remounts', async ({ assert }) => {
-    const fake = new FakeSocket()
-    const socket = managedSocket(fake)
+  test('connects owned sockets without disconnecting strict-mode remounts', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
     const firstRelease = acquireSocketOwnership(socket)
     await Promise.resolve()
-    assert.equal(fake.connectCalls, 1)
+    assert.lengthOf(browserSockets, 1)
+    browserSockets[0].open()
 
     firstRelease()
     const secondRelease = acquireSocketOwnership(socket)
     await Promise.resolve()
-    assert.equal(fake.disconnectCalls, 0)
-    assert.equal(fake.connectCalls, 1)
+    assert.equal(socket.state, 'connected')
+    assert.lengthOf(browserSockets, 1)
 
     secondRelease()
     await Promise.resolve()
-    assert.equal(fake.disconnectCalls, 1)
+    assert.equal(socket.state, 'disconnected')
   })
 
-  test('serializes reacquisition while the final unsubscribe is pending', async ({ assert }) => {
-    const fake = new FakeSocket()
-    const channel = fake.channel('chat/general')
-    const first = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
+  test('serializes reacquisition while the final unsubscribe is pending', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = await connectSocket(browserSockets)
+    const browser = browserSockets[0]
+    const first = acquireChannel(socket, 'chat/:room', { room: 'general' })
     await flushTransitions()
 
-    const deferred = Promise.withResolvers<void>()
-    channel.unsubscribeGate = deferred.promise
+    browser.autoReplyUnsubscribe = false
     first.lease.release()
     await flushTransitions()
-    assert.equal(channel.unsubscribeCalls, 1)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe'])
 
-    const second = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
-    deferred.resolve()
+    const second = acquireChannel(socket, 'chat/:room', { room: 'general' })
+    browser.replyToPending()
     await flushTransitions()
-    assert.equal(channel.subscribeCalls, 2)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe', 'subscribe'])
 
-    const third = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
+    const third = acquireChannel(socket, 'chat/:room', { room: 'general' })
     second.lease.release()
     await flushTransitions()
-    assert.equal(channel.unsubscribeCalls, 1)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe', 'subscribe'])
 
-    channel.unsubscribeGate = undefined
+    browser.autoReplyUnsubscribe = true
     third.lease.release()
     await flushTransitions()
-    assert.equal(channel.unsubscribeCalls, 2)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe', 'subscribe', 'unsubscribe'])
+    socket.disconnect()
   })
 
-  test('keeps equal listener functions independently leased', async ({ assert }) => {
-    const fake = new FakeSocket()
-    const first = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
-    const second = acquireChannel(managedSocket(fake), 'chat/:room', { room: 'general' })
+  test('keeps equal listener functions independently leased', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = await connectSocket(browserSockets)
+    const first = acquireChannel(socket, 'chat/:room', { room: 'general' })
+    const second = acquireChannel(socket, 'chat/:room', { room: 'general' })
     let calls = 0
     const handler = () => calls++
     first.lease.listen('message', handler)
     second.lease.listen('message', handler)
     await flushTransitions()
 
-    const channel = fake.channel('chat/general')
-    channel.emit('message', {})
+    browserSockets[0].serverEvent('chat/general', 'message', {})
     assert.equal(calls, 2)
     first.lease.release()
-    channel.emit('message', {})
+    browserSockets[0].serverEvent('chat/general', 'message', {})
     assert.equal(calls, 3)
 
     second.lease.release()
     await flushTransitions()
+    socket.disconnect()
   })
 
-  test('preserves a direct subscription acquired before a framework lease', async ({ assert }) => {
-    const transport = new CoreTransport()
-    const socket = new CoreSocket(transport)
-    const channel = socket.channelInstance
+  test('preserves a direct subscription acquired before a framework lease', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = await connectSocket(browserSockets)
+    const channel = socket.channel('chat/:room', { room: 'general' })
     const received: string[] = []
-    channel.listen('message', (message: string) => received.push(`direct:${message}`))
+    channel.listen('message', (message) => received.push(`direct:${message.body}`))
     await channel.subscribe()
 
-    const framework = acquireChannel(coreSocket(socket), 'chat/:room', { room: 'general' })
-    framework.lease.listen('message', (message: string) => received.push(`framework:${message}`))
+    const framework = acquireChannel(socket, 'chat/:room', { room: 'general' })
+    framework.lease.listen('message', (message: { body: string }) => received.push(`framework:${message.body}`))
     await flushTransitions()
     framework.lease.release()
     await flushTransitions()
 
     assert.isTrue(channel.subscribed)
     assert.isTrue(channel.active)
-    assert.equal(transport.unsubscribeCalls, 0)
-    transport.emit('channel:chat/general:event', { event: 'message', data: 'still-live' })
+    assert.notInclude(browserSockets[0].requests, 'unsubscribe')
+    browserSockets[0].serverEvent('chat/general', 'message', { id: '1', body: 'still-live' })
     assert.deepEqual(received, ['direct:still-live'])
     await channel.unsubscribe()
+    socket.disconnect()
   })
 
-  test('preserves a direct subscription acquired after a framework lease', async ({ assert }) => {
-    const transport = new CoreTransport()
-    const socket = new CoreSocket(transport)
-    const framework = acquireChannel(coreSocket(socket), 'chat/:room', { room: 'general' })
+  test('preserves a direct subscription acquired after a framework lease', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = await connectSocket(browserSockets)
+    const framework = acquireChannel(socket, 'chat/:room', { room: 'general' })
     await flushTransitions()
 
-    const channel = socket.channelInstance
+    const channel = socket.channel('chat/:room', { room: 'general' })
     let directCalls = 0
     channel.listen('message', () => directCalls++)
     await channel.subscribe()
@@ -642,77 +454,77 @@ test.group('framework channel lifecycle', () => {
     await flushTransitions()
 
     assert.isTrue(channel.subscribed)
-    assert.equal(transport.unsubscribeCalls, 0)
-    transport.emit('channel:chat/general:event', { event: 'message', data: null })
+    assert.notInclude(browserSockets[0].requests, 'unsubscribe')
+    browserSockets[0].serverEvent('chat/general', 'message', null)
     assert.equal(directCalls, 1)
     await channel.unsubscribe()
+    socket.disconnect()
   })
 
-  test('cancels a pending subscribe promptly and permits reacquisition', async ({ assert }) => {
-    const transport = new CoreTransport()
-    const firstReply = Promise.withResolvers<SubscribeResult>()
-    transport.subscribeReplies.push(firstReply.promise)
-    const socket = new CoreSocket(transport)
-    const first = acquireChannel(coreSocket(socket), 'chat/:room', { room: 'general' })
-    assert.equal(transport.subscribeCalls, 1)
+  test('cancels a pending subscribe promptly and permits reacquisition', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = await connectSocket(browserSockets)
+    const browser = browserSockets[0]
+    const channel = socket.channel('chat/:room', { room: 'general' })
+    browser.autoReplySubscribe = false
+    const first = acquireChannel(socket, 'chat/:room', { room: 'general' })
+    assert.deepEqual(browser.requests, ['subscribe'])
 
     first.lease.release()
     await Promise.resolve()
     await Promise.resolve()
-    assert.equal(transport.unsubscribeCalls, 1)
-    assert.isFalse(socket.channelInstance.subscribed)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe'])
+    assert.isFalse(channel.subscribed)
 
-    const second = acquireChannel(coreSocket(socket), 'chat/:room', { room: 'general' })
+    browser.autoReplySubscribe = true
+    const second = acquireChannel(socket, 'chat/:room', { room: 'general' })
     await flushTransitions()
-    assert.equal(transport.subscribeCalls, 2)
-    assert.strictEqual(second.channel, socket.channelInstance)
-    assert.isTrue(socket.channelInstance.active)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe', 'subscribe'])
+    assert.strictEqual(second.channel, channel)
+    assert.isTrue(channel.active)
 
-    firstReply.resolve({ ok: true })
+    // The ack of the cancelled subscribe arrives late.
+    browser.replyToPending()
     second.lease.release()
     await flushTransitions()
-    assert.equal(transport.unsubscribeCalls, 2)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe', 'subscribe', 'unsubscribe'])
+    socket.disconnect()
   })
 
-  test('preserves a direct listener acquired during a pending unsubscribe', async ({ assert }) => {
-    const transport = new CoreTransport()
-    const unsubscribeReply = Promise.withResolvers<unknown>()
-    transport.unsubscribeReplies.push(unsubscribeReply.promise)
-    const socket = new CoreSocket(transport)
-    const framework = acquireChannel(coreSocket(socket), 'chat/:room', { room: 'general' })
+  test('preserves a direct listener acquired during a pending unsubscribe', async ({ assert, cleanup }) => {
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    const socket = await connectSocket(browserSockets)
+    const browser = browserSockets[0]
+    const framework = acquireChannel(socket, 'chat/:room', { room: 'general' })
     await flushTransitions()
 
+    browser.autoReplyUnsubscribe = false
     framework.lease.release()
     await Promise.resolve()
-    assert.equal(transport.unsubscribeCalls, 1)
+    assert.deepEqual(browser.requests, ['subscribe', 'unsubscribe'])
 
+    const channel = socket.channel('chat/:room', { room: 'general' })
     let received = 0
-    socket.channelInstance.listen('message', () => received++)
-    const directSubscribe = socket.channelInstance.subscribe()
-    unsubscribeReply.resolve({ ok: true })
+    channel.listen('message', () => received++)
+    const directSubscribe = channel.subscribe()
+    browser.replyToPending()
     await directSubscribe
-    transport.emit('channel:chat/general:event', { event: 'message', data: null })
+    browser.serverEvent('chat/general', 'message', null)
     assert.equal(received, 1)
 
-    await socket.channelInstance.unsubscribe()
+    browser.autoReplyUnsubscribe = true
+    await channel.unsubscribe()
+    socket.disconnect()
   })
 
   test('keeps managed channel identity through disconnect, reconnect, and final release', async ({
     assert,
     cleanup,
   }) => {
-    const runtime = globalThis as unknown as { WebSocket: unknown }
-    const OriginalWebSocket = runtime.WebSocket
-    const browserSockets: BrowserWebSocket[] = []
-    runtime.WebSocket = class extends BrowserWebSocket {
-      constructor() {
-        super()
-        browserSockets.push(this)
-      }
-    }
-    cleanup(() => {
-      runtime.WebSocket = OriginalWebSocket
-    })
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
 
     const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
     const acquired = acquireChannel(socket, 'chat/:room', { room: 'general' })
@@ -747,18 +559,8 @@ test.group('framework channel lifecycle', () => {
   })
 
   test('keeps a reacquired framework listener across disconnect during unsubscribe', async ({ assert, cleanup }) => {
-    const runtime = globalThis as unknown as { WebSocket: unknown }
-    const OriginalWebSocket = runtime.WebSocket
-    const browserSockets: BrowserWebSocket[] = []
-    runtime.WebSocket = class extends BrowserWebSocket {
-      constructor() {
-        super()
-        browserSockets.push(this)
-      }
-    }
-    cleanup(() => {
-      runtime.WebSocket = OriginalWebSocket
-    })
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
 
     const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
     const first = acquireChannel(socket, 'chat/:room', { room: 'general' })
@@ -792,18 +594,8 @@ test.group('framework channel lifecycle', () => {
     assert,
     cleanup,
   }) => {
-    const runtime = globalThis as unknown as { WebSocket: unknown }
-    const OriginalWebSocket = runtime.WebSocket
-    const browserSockets: BrowserWebSocket[] = []
-    runtime.WebSocket = class extends BrowserWebSocket {
-      constructor() {
-        super()
-        browserSockets.push(this)
-      }
-    }
-    cleanup(() => {
-      runtime.WebSocket = OriginalWebSocket
-    })
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
 
     const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
     const framework = acquireChannel(socket, 'chat/:room', { room: 'general' })
@@ -837,18 +629,8 @@ test.group('framework channel lifecycle', () => {
   })
 
   test('keeps a directly reacquired channel cached while leave is pending', async ({ assert, cleanup }) => {
-    const runtime = globalThis as unknown as { WebSocket: unknown }
-    const OriginalWebSocket = runtime.WebSocket
-    const browserSockets: BrowserWebSocket[] = []
-    runtime.WebSocket = class extends BrowserWebSocket {
-      constructor() {
-        super()
-        browserSockets.push(this)
-      }
-    }
-    cleanup(() => {
-      runtime.WebSocket = OriginalWebSocket
-    })
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
 
     const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
     const connection = socket.connect()
@@ -863,7 +645,7 @@ test.group('framework channel lifecycle', () => {
     let received = 0
     channel.listen('message', () => received++)
     const resubscribing = channel.subscribe()
-    browserSockets[0].replyToUnsubscribe()
+    browserSockets[0].replyToPending()
     await Promise.all([leaving, resubscribing])
 
     assert.strictEqual(socket.channel('chat/:room', { room: 'general' }), channel)
@@ -879,25 +661,9 @@ test.group('framework channel lifecycle', () => {
   })
 
   test('React publishes only the channel acquired after a pending leave settles', async ({ assert, cleanup }) => {
-    const runtime = globalThis as unknown as {
-      WebSocket: unknown
-      IS_REACT_ACT_ENVIRONMENT?: boolean
-    }
-
-    const OriginalWebSocket = runtime.WebSocket
-    const originalActEnvironment = runtime.IS_REACT_ACT_ENVIRONMENT
-    const browserSockets: BrowserWebSocket[] = []
-    runtime.WebSocket = class extends BrowserWebSocket {
-      constructor() {
-        super()
-        browserSockets.push(this)
-      }
-    }
-    runtime.IS_REACT_ACT_ENVIRONMENT = true
-    cleanup(() => {
-      runtime.WebSocket = OriginalWebSocket
-      runtime.IS_REACT_ACT_ENVIRONMENT = originalActEnvironment
-    })
+    const { browserSockets, restore } = installBrowserWebSocket()
+    cleanup(restore)
+    cleanup(replaceGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 
     const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
     const connection = socket.connect()
@@ -909,7 +675,7 @@ test.group('framework channel lifecycle', () => {
     const leaving = socket.leave('chat/general')
     await Promise.resolve()
 
-    const renderedChannels: Array<Channel<any> | null> = []
+    const renderedChannels: Array<FrameworkChannel<AppSocket, 'chat/:room'> | null> = []
 
     function Probe() {
       renderedChannels.push(react.useChannel('chat/:room', { room: 'general' }))
@@ -918,7 +684,7 @@ test.group('framework channel lifecycle', () => {
     }
 
     function SettleLeave() {
-      useLayoutEffect(() => browserSockets[0].replyToUnsubscribe(), [])
+      useLayoutEffect(() => browserSockets[0].replyToPending(), [])
 
       return null
     }
@@ -929,7 +695,8 @@ test.group('framework channel lifecycle', () => {
       unstable_flushAllWithoutAsserting(): void
     }
 
-    runtime.IS_REACT_ACT_ENVIRONMENT = false
+    // Render outside act() so the leave settles between two paints, then go back to act().
+    const restoreActEnvironment = replaceGlobal('IS_REACT_ACT_ENVIRONMENT', false)
 
     const renderer: ReactTestRenderer = create(
       createElement(
@@ -943,21 +710,20 @@ test.group('framework channel lifecycle', () => {
     await leaving
     assert.notStrictEqual(socket.channel('chat/:room', { room: 'general' }), staleChannel)
 
-    runtime.IS_REACT_ACT_ENVIRONMENT = true
+    restoreActEnvironment()
     await act(async () => Scheduler.unstable_flushAllWithoutAsserting())
     await flushTransitions()
 
-    const published = renderedChannels.at(-1)
+    const published = present(renderedChannels.at(-1))
     assert.isNull(renderedChannels[0])
-    assert.isNotNull(published)
     assert.notStrictEqual(published, staleChannel)
     assert.strictEqual(published, socket.channel('chat/:room', { room: 'general' }))
-    assert.isTrue(published!.subscribed)
+    assert.isTrue(published.subscribed)
 
     browserSockets[0].autoReplyUnsubscribe = true
     await act(async () => renderer.unmount())
     await flushTransitions()
-    assert.isFalse(published!.subscribed)
+    assert.isFalse(published.subscribed)
     socket.disconnect()
   })
 
@@ -966,13 +732,8 @@ test.group('framework channel lifecycle', () => {
     cleanup,
   }) => {
     const { browserSockets, restore } = installBrowserWebSocket()
-    const runtime = globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-    const originalActEnvironment = runtime.IS_REACT_ACT_ENVIRONMENT
-    runtime.IS_REACT_ACT_ENVIRONMENT = true
-    cleanup(() => {
-      restore()
-      runtime.IS_REACT_ACT_ENVIRONMENT = originalActEnvironment
-    })
+    cleanup(restore)
+    cleanup(replaceGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 
     const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
     const connection = socket.connect()
@@ -1051,13 +812,8 @@ test.group('framework channel lifecycle', () => {
     cleanup,
   }) => {
     const { browserSockets, restore } = installBrowserWebSocket()
-    const runtime = globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-    const originalActEnvironment = runtime.IS_REACT_ACT_ENVIRONMENT
-    runtime.IS_REACT_ACT_ENVIRONMENT = true
-    cleanup(() => {
-      restore()
-      runtime.IS_REACT_ACT_ENVIRONMENT = originalActEnvironment
-    })
+    cleanup(restore)
+    cleanup(replaceGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 
     const socket = new Socket<AppSocket>({ url: 'ws://example.test', autoReconnect: false })
     const connection = socket.connect()
