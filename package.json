@@ -47,6 +47,7 @@
     "@boringnode/bus": "^0.10.0",
     "@boringnode/route-matcher": "^0.1.1",
     "@lukeed/ms": "^2.0.2",
+    "@poppinss/middleware": "^3.2.7",
     "@types/ws": "^8.18.1",
     "emittery": "^1.2.0",
     "ws": "^8.21.0"

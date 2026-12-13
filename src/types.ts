@@ -1,6 +1,7 @@
 import type { Duration } from './duration.js'
 import type { PresenceData as ChannelPresenceData } from './presence_manager.js'
 import type { SocketTransportConfig } from './socket_bus.js'
+import type { ContainerResolver } from '@adonisjs/core/container'
 import type { HttpContext } from '@adonisjs/core/http'
 import type { MiddlewareAsClass } from '@adonisjs/core/types/http'
 import type { WebSocket } from 'ws'
@@ -8,6 +9,8 @@ import type { WebSocket } from 'ws'
 export type { ChannelMessage, ChannelAck, ChannelServerEventsOf } from './shared_types.js'
 
 export type { Duration } from './duration.js'
+
+type LazyImport<T> = () => Promise<{ default: T }>
 
 export type { SocketRetryQueueConfig, SocketTransportConfig } from './socket_bus.js'
 
@@ -73,7 +76,7 @@ export type SocketOriginResolver = (origin: string, httpContext: HttpContext) =>
 /**
  * AdonisJS HTTP middleware executed for the WebSocket upgrade request.
  */
-export type SocketHttpMiddleware = (() => Promise<{ default: MiddlewareAsClass }>) | MiddlewareAsClass
+export type SocketHttpMiddleware = LazyImport<MiddlewareAsClass>
 
 /**
  * Result of matching a channel.
@@ -120,29 +123,47 @@ export interface MiddlewareContext<User = unknown> {
 }
 
 /**
- * Middleware function.
+ * Middleware function, declared inline on a channel.
  */
 export type MiddlewareFn<User = unknown> = (ctx: MiddlewareContext<User>, next: () => Promise<void>) => Promise<void>
 
 /**
- * Middleware class.
+ * Middleware class referenced by `defineChannelMiddleware`. The container builds it for every
+ * subscription, so it supports constructor injection. `handle` receives the arguments given to
+ * the named middleware as its third parameter.
  */
-export interface MiddlewareClass<User = unknown> {
-  handle: MiddlewareFn<User>
+export type ChannelMiddlewareAsClass = new (...args: never[]) => {
+  handle(ctx: MiddlewareContext<unknown>, next: () => Promise<void>, args?: unknown): unknown
 }
 
 /**
- * Constructor for a middleware resolved through the AdonisJS container.
+ * Arguments a named middleware accepts, taken from the third parameter of its `handle` method.
  */
-export interface MiddlewareConstructor<User = unknown> {
-  new (...args: any[]): MiddlewareClass<User>
-  readonly prototype: MiddlewareClass<User>
+export type ChannelMiddlewareArgs<Middleware extends ChannelMiddlewareAsClass> = Parameters<
+  InstanceType<Middleware>['handle']
+>[2] extends undefined
+  ? []
+  : undefined extends Parameters<InstanceType<Middleware>['handle']>[2]
+    ? [Parameters<InstanceType<Middleware>['handle']>[2]?]
+    : [Parameters<InstanceType<Middleware>['handle']>[2]]
+
+/**
+ * Named middleware reference returned by `defineChannelMiddleware`.
+ */
+export interface ParsedChannelMiddleware {
+  name: string
+  reference: LazyImport<ChannelMiddlewareAsClass>
+  args: unknown
+  handle(
+    resolver: ContainerResolver<never>,
+    ...args: [MiddlewareContext<unknown>, () => Promise<void>, unknown]
+  ): Promise<unknown>
 }
 
 /**
- * Middleware, either a function, an instance, or a container-resolved class.
+ * Channel middleware: an inline function or a named middleware reference.
  */
-export type Middleware<User = unknown> = MiddlewareFn<User> | MiddlewareClass<User> | MiddlewareConstructor<User>
+export type Middleware<User = unknown> = MiddlewareFn<User> | ParsedChannelMiddleware
 
 /**
  * Package configuration.

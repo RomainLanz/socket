@@ -1,14 +1,15 @@
 import { ServerResponse } from 'node:http'
+import { moduleImporter } from '@adonisjs/core/container'
+import MiddlewareStack from '@poppinss/middleware'
 import { BaseChannel } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
 import { PresenceManager } from '../src/presence_manager.js'
 import { SERVER_GOING_AWAY_CODE, SERVER_GOING_AWAY_REASON } from '../src/shared_types.js'
 import { SocketService } from '../src/socket_service.js'
 import type { SocketUpgradeContextRunner } from '../src/socket_upgrader.js'
-import type { SocketConfig, SocketHttpMiddleware } from '../src/types.js'
+import type { SocketConfig } from '../src/types.js'
 import type { HttpContext, Server as AdonisServer } from '@adonisjs/core/http'
 import type { ApplicationService } from '@adonisjs/core/types'
-import type { MiddlewareAsClass } from '@adonisjs/core/types/http'
 import type { Logger } from '@adonisjs/logger'
 
 declare module '@adonisjs/core/types' {
@@ -18,6 +19,8 @@ declare module '@adonisjs/core/types' {
     'socket.presence': PresenceManager
   }
 }
+
+type UpgradeMiddleware = ReturnType<ReturnType<typeof moduleImporter>['toHandleMethod']>
 
 export default class SocketProvider {
   constructor(protected app: ApplicationService) {}
@@ -29,14 +32,7 @@ export default class SocketProvider {
     this.app.container.singleton('socket.router', () => {
       return new ChannelRouter(
         (channel) => this.app.container.make(channel),
-        () => {
-          const resolver = this.app.container.createResolver()
-
-          return async (Middleware, ctx, next) => {
-            const instance = await resolver.make(Middleware)
-            await resolver.call(instance, 'handle', [ctx, next])
-          }
-        },
+        () => this.app.container.createResolver(),
       )
     })
 
@@ -123,7 +119,9 @@ export default class SocketProvider {
    * Creates an AdonisJS HTTP context for WebSocket upgrade requests.
    */
   #createUpgradeContextRunner(config: SocketConfig, server: AdonisServer): SocketUpgradeContextRunner {
-    const middleware = config.websocket?.middleware ?? []
+    const middleware = new MiddlewareStack<UpgradeMiddleware>()
+    config.websocket?.middleware?.forEach((one) => middleware.add(moduleImporter(one, 'handle').toHandleMethod()))
+    middleware.freeze()
 
     return async (request, handler, shortCircuitBeforeMiddleware) => {
       const response = new ServerResponse(request)
@@ -136,7 +134,7 @@ export default class SocketProvider {
         return earlyResult
       }
 
-      return this.#runUpgradeMiddleware(server, middleware, httpContext, handler)
+      return this.#runUpgradeMiddleware(middleware, httpContext, handler)
     }
   }
 
@@ -144,37 +142,18 @@ export default class SocketProvider {
    * Runs middleware attached to WebSocket upgrade requests.
    */
   async #runUpgradeMiddleware<Result>(
-    server: AdonisServer,
-    middleware: NonNullable<NonNullable<SocketConfig['websocket']>['middleware']>,
+    middleware: MiddlewareStack<UpgradeMiddleware>,
     httpContext: HttpContext,
     handler: (httpContext: HttpContext) => Promise<Result>,
   ): Promise<Result> {
-    if (middleware.length === 0) {
-      return handler(httpContext)
-    }
-
-    const middlewareClasses: MiddlewareAsClass[] = await Promise.all(
-      middleware.map(async (one): Promise<MiddlewareAsClass> => {
-        if (one.prototype?.handle) {
-          return one as MiddlewareAsClass
-        }
-
-        const moduleExports = await (one as Exclude<SocketHttpMiddleware, MiddlewareAsClass>)()
-        return moduleExports.default
-      }),
-    )
-
     let outcome: { value: Result } | undefined
 
-    await server
-      .pipeline(middlewareClasses)
-      .errorHandler((error) => {
-        throw error
-      })
+    await middleware
+      .runner()
       .finalHandler(async () => {
         outcome = { value: await handler(httpContext) }
       })
-      .run(httpContext)
+      .run((one, next) => one.handle(httpContext.containerResolver, httpContext, next))
 
     if (!outcome) {
       throw new Error('WebSocket upgrade middleware must call next()')

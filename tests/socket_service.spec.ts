@@ -2701,9 +2701,19 @@ test.group('socket service', () => {
   }).timeout(10_000)
 
   test('only exposes intentional authorization and handler errors', async ({ assert }) => {
+    let denyPublic = true
+
     class PublicChannel extends BaseChannel {
       static pattern = 'public/:roomId'
-      static middlewares = [() => Promise.reject(new SocketResponseError('Visible denial'))]
+      static middlewares = [
+        async (_ctx: unknown, next: () => Promise<void>) => {
+          if (denyPublic) {
+            throw new SocketResponseError('Visible denial')
+          }
+
+          await next()
+        },
+      ]
       @onMessage('fail')
       fail() {
         return Promise.reject(new SocketResponseError('Visible handler failure'))
@@ -2758,7 +2768,7 @@ test.group('socket service', () => {
         { ok: false, error: 'Authorization failed' },
       )
 
-      PublicChannel.middlewares = []
+      denyPublic = false
       assert.equal((await sendAndWaitForAck(client, { type: 'subscribe', channel: 'public/general' })).ok, true)
       assert.deepInclude(
         await sendAndWaitForAck(client, {

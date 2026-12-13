@@ -8,6 +8,7 @@ import { test } from '@japa/runner'
 import { WebSocket } from 'ws'
 import SocketProvider from '../providers/socket_provider.js'
 import { BaseChannel } from '../src/base_channel.js'
+import { defineChannelMiddleware } from '../src/define_channel_middleware.js'
 import type { SocketService } from '../src/socket_service.js'
 import type { SocketConfig } from '../src/types.js'
 import type { ContainerBindings } from '@adonisjs/core/types'
@@ -143,50 +144,6 @@ function makeServer(httpServer: HttpServer) {
 
       return new HttpContextFactory().create()
     },
-
-    pipeline(middleware: any[]) {
-      let onError: (error: unknown) => void = (error) => {
-        throw error
-      }
-
-      let onFinal = async () => {}
-
-      return {
-        errorHandler(handler: (error: unknown) => void) {
-          onError = handler
-
-          return this
-        },
-
-        finalHandler(handler: () => Promise<void>) {
-          onFinal = handler
-
-          return this
-        },
-
-        async run(ctx: unknown) {
-          let index = 0
-
-          const next = async (): Promise<void> => {
-            const Middleware = middleware[index++]
-
-            if (!Middleware) {
-              await onFinal()
-
-              return
-            }
-
-            await new Middleware().handle(ctx, next)
-          }
-
-          try {
-            await next()
-          } catch (error) {
-            onError(error)
-          }
-        },
-      }
-    },
   }
 }
 
@@ -266,14 +223,20 @@ test.group('socket provider', () => {
     class SecondInjectedMiddleware {
       constructor(readonly dependency: MiddlewareDependency) {}
 
-      async handle() {
+      async handle(_ctx: unknown, next: () => Promise<void>) {
         resolvedDependencies.push(this.dependency)
+        await next()
       }
     }
 
+    const middleware = defineChannelMiddleware({
+      first: async () => ({ default: FirstInjectedMiddleware }),
+      second: async () => ({ default: SecondInjectedMiddleware }),
+    })
+
     class GeneratedChannel extends BaseChannel {
       static pattern = 'generated'
-      static middlewares = [FirstInjectedMiddleware, SecondInjectedMiddleware]
+      static middlewares = [middleware.first(), middleware.second()]
     }
 
     const app = new AppFactory<ContainerBindings>()
@@ -451,7 +414,7 @@ test.group('socket provider', () => {
 
     const app = makeApp(httpServer, {
       websocket: {
-        middleware: [ShortCircuitMiddleware],
+        middleware: [async () => ({ default: ShortCircuitMiddleware })],
         authenticate() {
           authenticated = true
 
@@ -498,7 +461,7 @@ test.group('socket provider', () => {
 
     const app = makeApp(httpServer, {
       websocket: {
-        middleware: [FailingMiddleware],
+        middleware: [async () => ({ default: FailingMiddleware })],
         authenticate() {
           authenticated = true
 

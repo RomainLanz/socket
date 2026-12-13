@@ -1,15 +1,6 @@
 import { getDecoratedChannelHandlers } from './decorators.js'
 import type { PresenceManager } from './presence_manager.js'
-import type {
-  AuthenticatedSocket,
-  ChannelOptions,
-  PresenceInfo,
-  PresenceMember,
-  Middleware,
-  MiddlewareConstructor,
-  MiddlewareContext,
-  MiddlewareFn,
-} from './types.js'
+import type { AuthenticatedSocket, ChannelOptions, PresenceInfo, PresenceMember, Middleware } from './types.js'
 
 interface ChannelBroadcaster {
   to(channel: string): {
@@ -18,18 +9,6 @@ interface ChannelBroadcaster {
       emit(event: string, data: unknown): void
     }
   }
-}
-
-export type ChannelMiddlewareRunner = <User>(
-  middleware: MiddlewareConstructor<User>,
-  ctx: MiddlewareContext<User>,
-  next: () => Promise<void>,
-) => Promise<void>
-
-export type ChannelMiddlewareRunnerFactory = () => ChannelMiddlewareRunner
-
-const runMiddlewareWithoutContainer: ChannelMiddlewareRunner = async (Middleware, ctx, next) => {
-  await new Middleware().handle(ctx, next)
 }
 
 /**
@@ -159,47 +138,6 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
     data: ServerEvents[K],
   ): void {
     this.socket.to(this.channelName).except(socketId).emit(event, data)
-  }
-
-  /**
-   * Runs the middleware chain.
-   *
-   * middleware[0] -> middleware[1] -> ... -> subscribe
-   */
-  async $runMiddlewares(
-    ctx: MiddlewareContext<User>,
-    runClassMiddleware: ChannelMiddlewareRunner = runMiddlewareWithoutContainer,
-  ): Promise<void> {
-    const middlewares = (this.constructor as typeof BaseChannel).middlewares || []
-
-    let index = 0
-
-    const dispatch = async (): Promise<void> => {
-      if (index >= middlewares.length) {
-        return
-      }
-
-      const middleware = middlewares[index++]
-      let nextCalled = false
-
-      const next = async (): Promise<void> => {
-        if (nextCalled) {
-          return
-        }
-        nextCalled = true
-        await dispatch()
-      }
-
-      if (typeof middleware === 'function' && middleware.prototype?.handle) {
-        await runClassMiddleware(middleware as MiddlewareConstructor<User>, ctx, next)
-      } else if (typeof middleware === 'function') {
-        await (middleware as MiddlewareFn<User>)(ctx, next)
-      } else {
-        await middleware.handle(ctx, next)
-      }
-    }
-
-    await dispatch()
   }
 
   /**

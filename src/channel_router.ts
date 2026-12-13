@@ -1,17 +1,17 @@
+import { Container, type ContainerResolver } from '@adonisjs/core/container'
 import { RouteTable } from '@boringnode/route-matcher'
-import {
-  SocketResponseError,
-  type BaseChannel,
-  type BaseChannelConstructor,
-  type ChannelMiddlewareRunnerFactory,
-} from './base_channel.js'
+import MiddlewareStack from '@poppinss/middleware'
+import { SocketResponseError, type BaseChannel, type BaseChannelConstructor } from './base_channel.js'
 import { ChannelPattern, normalizeChannelParams } from './channel_pattern.js'
-import type { AuthenticatedSocket, ChannelMatch, MiddlewareContext } from './types.js'
+import type { AuthenticatedSocket, ChannelMatch, Middleware, MiddlewareContext } from './types.js'
 
 interface RegisteredChannel {
   pattern: ChannelPattern
   channel: BaseChannelConstructor
+  middleware: MiddlewareStack<Middleware<unknown>>
 }
+
+export type ResolverFactory = () => ContainerResolver<never>
 
 export type ChannelFactory = (channel: BaseChannelConstructor) => BaseChannel<any> | Promise<BaseChannel<any>>
 
@@ -34,7 +34,7 @@ export class ChannelRouter {
 
   constructor(
     private makeChannel: ChannelFactory = (channel) => new channel(),
-    private createMiddlewareRunner?: ChannelMiddlewareRunnerFactory,
+    private readonly createResolver: ResolverFactory = () => new Container().createResolver(),
   ) {}
 
   /**
@@ -52,7 +52,10 @@ export class ChannelRouter {
     }
 
     const pattern = ChannelPattern.from(patternValue)
-    const registered = { pattern, channel }
+    const middleware = new MiddlewareStack<Middleware<unknown>>()
+    channel.middlewares?.forEach((one) => middleware.add(one))
+    middleware.freeze()
+    const registered = { pattern, channel, middleware }
 
     this.#routes.add(pattern.tokens, registered)
     this.#channels.set(pattern.value, registered)
@@ -79,7 +82,7 @@ export class ChannelRouter {
    * Authorizes a socket before it joins a channel.
    */
   async authorize<User = unknown>(socket: AuthenticatedSocket<User>, channelName: string) {
-    const matched = this.match(channelName)
+    const matched = this.#routes.match(channelName, true)
 
     if (!matched) {
       return {
@@ -88,22 +91,34 @@ export class ChannelRouter {
       } as const
     }
 
-    const instance = (await this.makeChannel(matched.channel)) as BaseChannel<User>
-    const paramValues = Object.values(matched.params)
+    const { channel, middleware } = matched.value
+    const params = normalizeChannelParams(matched.params)
+    const paramValues = Object.values(params)
 
     const ctx: MiddlewareContext<User> = {
       socket,
       channel: channelName,
-      params: matched.params,
+      params,
       presenceData: undefined,
       setPresenceData(data) {
         ctx.presenceData = data
       },
     }
 
-    // Run authorization middlewares.
+    // Run authorization middlewares. Like an HTTP route, the channel is only
+    // authorized once the last middleware calls next().
+    const resolver = this.createResolver()
+    let authorized = false
+
     try {
-      await instance.$runMiddlewares(ctx, this.createMiddlewareRunner?.())
+      await middleware
+        .runner()
+        .finalHandler(async () => {
+          authorized = true
+        })
+        .run((one, next) => {
+          return typeof one === 'function' ? one(ctx, next) : one.handle(resolver, ctx, next, one.args)
+        })
     } catch (error) {
       return {
         success: false,
@@ -112,10 +127,16 @@ export class ChannelRouter {
       } as const
     }
 
+    if (!authorized) {
+      return { success: false, error: 'Authorization failed' } as const
+    }
+
+    const instance = (await this.makeChannel(channel)) as BaseChannel<User>
+
     return {
       success: true,
       instance,
-      params: matched.params,
+      params,
       paramValues,
       presenceData: ctx.presenceData ?? null,
     } as const

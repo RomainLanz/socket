@@ -1,5 +1,7 @@
 export { BaseChannel, SocketResponseError } from './src/base_channel.js'
 
+export { defineChannelMiddleware } from './src/define_channel_middleware.js'
+
 export { defineConfig } from './src/define_config.js'
 
 export { authenticateWithAdonisAuth } from './src/adonis_auth.js'
@@ -13,11 +15,12 @@ export type {
   ChannelOptions,
   ChannelServerEventsOf,
   Duration,
+  ChannelMiddlewareArgs,
+  ChannelMiddlewareAsClass,
   Middleware,
-  MiddlewareClass,
-  MiddlewareConstructor,
   MiddlewareContext,
   MiddlewareFn,
+  ParsedChannelMiddleware,
   PresenceInfo,
   PresenceMember,
   RawSocket,

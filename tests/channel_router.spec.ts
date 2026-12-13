@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import { BaseChannel } from '../src/base_channel.js'
 import { ChannelPattern } from '../src/channel_pattern.js'
 import { ChannelRouter } from '../src/channel_router.js'
+import { defineChannelMiddleware } from '../src/define_channel_middleware.js'
 
 test.group('channel router', () => {
   test('channel patterns match channel names and extract params', ({ assert }) => {
@@ -129,8 +130,9 @@ test.group('channel router', () => {
         async () => {
           calls.push('second')
         },
-        async () => {
+        async (_ctx: unknown, next: () => Promise<void>) => {
           calls.push('third')
+          await next()
         },
       ]
     }
@@ -140,7 +142,58 @@ test.group('channel router', () => {
 
     const result = await router.authorize({} as any, 'guarded')
 
-    assert.isTrue(result.success)
+    assert.isFalse(result.success)
     assert.deepEqual(calls, ['first', 'second'])
+  })
+
+  test('denies the channel without building it when a middleware does not call next', async ({ assert }) => {
+    let constructed = 0
+
+    class SilentChannel extends BaseChannel {
+      static pattern = 'silent'
+      static middlewares = [async () => {}]
+
+      constructor() {
+        super()
+        constructed++
+      }
+    }
+
+    const router = new ChannelRouter()
+    router.register(SilentChannel)
+
+    const result = await router.authorize({} as any, 'silent')
+
+    assert.isFalse(result.success)
+    assert.equal(constructed, 0)
+  })
+
+  test('runs named middleware with its arguments', async ({ assert }) => {
+    const calls: unknown[] = []
+
+    class RoleMiddleware {
+      handle = async (_ctx: unknown, next: () => Promise<void>, options: { role: string }) => {
+        calls.push(options.role)
+        await next()
+      }
+    }
+
+    const middleware = defineChannelMiddleware({ role: async () => ({ default: RoleMiddleware }) })
+
+    // @ts-expect-error the role middleware requires its options
+    middleware.role()
+
+    class RoleChannel extends BaseChannel {
+      static pattern = 'role'
+      static middlewares = [middleware.role({ role: 'admin' })]
+    }
+
+    const router = new ChannelRouter()
+    router.register(RoleChannel)
+
+    const result = await router.authorize({} as any, 'role')
+
+    assert.isTrue(result.success)
+    assert.deepEqual(calls, ['admin'])
   })
 })

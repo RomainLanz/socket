@@ -131,7 +131,7 @@ export default defineConfig({
 | --------------------------- | ----------- | -------------------------------------------------------- |
 | `path`                      | `/socket`   | WebSocket endpoint                                       |
 | `origin`                    | Same origin | Browser origin policy                                    |
-| `middleware`                | `[]`        | AdonisJS HTTP middleware run during upgrade              |
+| `middleware`                | `[]`        | Lazy-imported HTTP middleware run during upgrade         |
 | `authenticate`              | None        | Resolves the user attached to the socket                 |
 | `pingInterval`              | Disabled    | Interval between WebSocket pings                         |
 | `pingTimeout`               | Disabled    | Time allowed for a pong response                         |
@@ -330,8 +330,9 @@ export default class ChatChannel extends BaseChannel {
 
 ### Middleware
 
-Channel middleware runs before subscription. A middleware can be a function, an object with a
-`handle` method, or a class.
+Channel middleware runs before subscription. The channel is authorized only when every middleware
+calls `next()`; throw a `SocketResponseError` to send the client a reason. A middleware is either an
+inline function or a named middleware.
 
 ```ts
 import { BaseChannel } from '@rlanz/socket'
@@ -350,10 +351,12 @@ export default class ChatChannel extends BaseChannel<User> {
 }
 ```
 
-The container resolves middleware classes for every subscription, so they support constructor
-injection too.
+Middleware classes are declared as named middleware, like `router.named` in AdonisJS. The container
+resolves them for every subscription, so they support constructor injection. The third parameter of
+`handle` receives the arguments given to the named middleware.
 
 ```ts
+// app/middleware/socket/ensure_room_access_middleware.ts
 import { inject } from '@adonisjs/core'
 import RoomService from '#services/room_service'
 import type { MiddlewareContext } from '@rlanz/socket/types'
@@ -361,13 +364,31 @@ import type { MiddlewareContext } from '@rlanz/socket/types'
 type User = { id: string; name: string }
 
 @inject()
-class EnsureRoomAccess {
+export default class EnsureRoomAccessMiddleware {
   constructor(private rooms: RoomService) {}
 
-  async handle(ctx: MiddlewareContext<User>, next: () => Promise<void>) {
-    await this.rooms.authorize(ctx.socket.getUserOrFail(), ctx.params.roomId)
+  async handle(ctx: MiddlewareContext<User>, next: () => Promise<void>, options: { role: string }) {
+    await this.rooms.authorize(ctx.socket.getUserOrFail(), ctx.params.roomId, options.role)
     await next()
   }
+}
+```
+
+```ts
+// start/socket_middleware.ts
+import { defineChannelMiddleware } from '@rlanz/socket'
+
+export const middleware = defineChannelMiddleware({
+  roomAccess: () => import('#middleware/socket/ensure_room_access_middleware'),
+})
+```
+
+```ts
+import { middleware } from '#start/socket_middleware'
+
+export default class ChatChannel extends BaseChannel<User> {
+  static pattern = 'chat/:roomId'
+  static middlewares = [auth, middleware.roomAccess({ role: 'member' })]
 }
 ```
 
