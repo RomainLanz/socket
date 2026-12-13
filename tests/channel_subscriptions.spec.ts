@@ -1,60 +1,70 @@
 import { test } from '@japa/runner'
 import { BaseChannel } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
-import { ChannelSubscriptions } from '../src/channel_subscriptions.js'
+import { ChannelSubscriptions, type ChannelSubscribeAck } from '../src/channel_subscriptions.js'
 import { onMessage } from '../src/decorators.js'
-import { PRESENCE_DATA_KEY, PresenceManager, type PresenceData } from '../src/presence_manager.js'
+import {
+  PRESENCE_DATA_KEY,
+  PresenceManager,
+  type PresenceData,
+  type PresenceSocket,
+  type PresenceUser,
+} from '../src/presence_manager.js'
+import { isRecord } from '../src/shared_types.js'
+import { makeAuthenticatedSocket, type TestUser } from './helpers/authenticated_socket.js'
+import { RecordingLogger } from './helpers/logger.js'
+import { present } from './helpers/present.js'
+import { SocketService } from './helpers/socket_service.js'
+import type { AuthenticatedSocket } from '../src/types.js'
 
-function makeSocket(id = 'socket-1') {
-  const emitted: { event: string; data: unknown }[] = []
-
-  return {
-    id,
-    user: { id: 'user-1', fullName: 'Ada' },
-    emitted,
-    emit(event: string, data: unknown) {
-      emitted.push({ event, data })
-    },
-    disconnect() {},
-    raw: { id, data: {} },
-  } as any
+interface RecordedBroadcast {
+  channelName: string
+  event: string
+  except?: string
+  /** Sockets subscribed to the channel when the event was emitted. */
+  recipients: string[]
 }
 
-function makeSocketService(getSocketIds: (channelName: string) => string[] = () => []) {
-  const broadcasts: Record<string, unknown>[] = []
+/** A socket service that records each channel emission with the sockets it would reach. */
+class RecordingSocketService extends SocketService<TestUser> {
+  readonly broadcasts: RecordedBroadcast[] = []
+  subscribersOf: (channelName: string) => string[] = () => []
 
-  return {
-    broadcasts,
-    to(channelName: string) {
-      return {
-        emit(event: string, data: unknown) {
-          broadcasts.push({ channelName, event, data, recipients: getSocketIds(channelName) })
-        },
-        except(socketId: string) {
-          return {
-            emit(event: string, data: unknown) {
-              broadcasts.push({
-                channelName,
-                except: socketId,
-                event,
-                data,
-                recipients: getSocketIds(channelName).filter((id) => id !== socketId),
-              })
-            },
-          }
-        },
-      }
-    },
-  } as any
+  override to(channelName: string) {
+    const record = (event: string, except?: string) => {
+      const recipients = this.subscribersOf(channelName).filter((socketId) => socketId !== except)
+      this.broadcasts.push({ channelName, event, except, recipients })
+    }
+
+    return {
+      emit: (event: string) => record(event),
+      except: (socketId: string) => ({ emit: (event: string) => record(event, socketId) }),
+    }
+  }
 }
 
-function makeLogger() {
-  return {
-    warnings: [] as Record<string, unknown>[],
-    warn(message: string, error: unknown) {
-      this.warnings.push({ message, error })
-    },
-  } as any
+/** Checks that an ack carries a presence snapshot rather than data returned by authorize(). */
+function isPresenceData(value: unknown): value is PresenceData {
+  return (
+    isRecord(value) &&
+    typeof value.channel === 'string' &&
+    Array.isArray(value.users) &&
+    typeof value.count === 'number'
+  )
+}
+
+/** Returns the presence snapshot of a subscribe ack, or fails the test when it has none. */
+function ackPresence(ack: ChannelSubscribeAck): PresenceData {
+  if (!isPresenceData(ack.presenceData)) {
+    throw new Error('Expected the ack to carry a presence snapshot')
+  }
+
+  return ack.presenceData
+}
+
+/** Returns the presence entry a socket stores for a channel. */
+function storedPresence(socket: PresenceSocket, channelName: string): PresenceUser {
+  return present(socket.data[PRESENCE_DATA_KEY]?.[channelName])
 }
 
 test.group('channel subscriptions', () => {
@@ -64,78 +74,65 @@ test.group('channel subscriptions', () => {
       static leftParams: string[] = []
 
       @onMessage('message')
-      message(_socket: any, data: unknown) {
+      message(_socket: unknown, data: unknown) {
         return { roomId: this.params.roomId, data }
       }
 
-      async onLeave(_socket: any, ...params: string[]) {
+      async onLeave(_socket: unknown, ...params: string[]) {
         ChatChannel.leftParams = params
       }
     }
 
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
+    router.register(ChatChannel)
 
-    const socket = makeSocket()
-    let subscriptions: ChannelSubscriptions
+    const socket = makeAuthenticatedSocket()
 
-    const socketService = makeSocketService((channelName) => {
-      return subscriptions.getSocketIds(channelName)
+    const subscriptions = new ChannelSubscriptions({
+      socketService: new RecordingSocketService(),
+      channelRouter: router,
+      logger: new RecordingLogger(),
     })
 
-    subscriptions = new ChannelSubscriptions({ socketService, channelRouter: router, logger: makeLogger() })
-
-    assert.deepEqual(await subscriptions.subscribe(socket, 'chat/general'), {
+    const subscription = await subscriptions.subscribe(socket, 'chat/general')
+    assert.deepEqual(subscription, {
       created: true,
       ack: {
         ok: true,
         presenceData: null,
       },
     })
+
     assert.equal(subscriptions.subscriptionCountFor(socket.id), 1)
     assert.deepEqual(subscriptions.getSocketIds('chat/general'), [socket.id])
 
-    socketService.to('chat/general').emit('notice', { text: 'hello' })
-    assert.deepEqual(socketService.broadcasts.at(-1), {
-      channelName: 'chat/general',
-      event: 'notice',
-      data: { text: 'hello' },
-      recipients: [socket.id],
+    const reply = await subscriptions.handleMessage(socket, {
+      channel: 'chat/general',
+      event: 'message',
+      data: 'hello',
     })
 
-    assert.deepEqual(
-      await subscriptions.handleMessage(socket, {
-        channel: 'chat/general',
-        event: 'message',
-        data: 'hello',
-      }),
-      {
-        ok: true,
-        data: { roomId: 'general', data: 'hello' },
-      },
-    )
+    assert.deepEqual(reply, {
+      ok: true,
+      data: { roomId: 'general', data: 'hello' },
+    })
 
-    assert.isTrue(await subscriptions.leave(socket, 'chat/general'))
+    const left = await subscriptions.leave(socket, 'chat/general')
+    assert.isTrue(left)
 
     assert.deepEqual(ChatChannel.leftParams, ['general'])
     assert.equal(subscriptions.subscriptionCountFor(socket.id), 0)
     assert.deepEqual(subscriptions.getSocketIds('chat/general'), [])
 
-    socketService.to('chat/general').emit('notice', { text: 'gone' })
-    assert.deepEqual(socketService.broadcasts.at(-1), {
-      channelName: 'chat/general',
-      event: 'notice',
-      data: { text: 'gone' },
-      recipients: [],
+    const secondReply = await subscriptions.handleMessage(socket, {
+      channel: 'chat/general',
+      event: 'message',
     })
-    assert.deepEqual(
-      await subscriptions.handleMessage(socket, {
-        channel: 'chat/general',
-        event: 'message',
-      }),
-      { ok: false, error: 'Not subscribed' },
-    )
-    assert.isFalse(await subscriptions.leave(socket, 'chat/general'))
+
+    assert.deepEqual(secondReply, { ok: false, error: 'Not subscribed' })
+
+    const secondLeft = await subscriptions.leave(socket, 'chat/general')
+    assert.isFalse(secondLeft)
 
     await subscriptions.subscribe(socket, 'chat/general')
     assert.deepEqual(subscriptions.getSocketIds('chat/general'), [socket.id])
@@ -164,12 +161,12 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(SlowLeaveChannel as any)
-    const logger = makeLogger()
-    const socket = makeSocket()
+    router.register(SlowLeaveChannel)
+    const logger = new RecordingLogger()
+    const socket = makeAuthenticatedSocket()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
       logger,
     })
@@ -180,13 +177,13 @@ test.group('channel subscriptions', () => {
 
     assert.equal(subscriptions.subscriptionCountFor(socket.id), 0)
     assert.deepEqual(subscriptions.getSocketIds('slow-leave/general'), [])
-    assert.deepEqual(
-      await subscriptions.handleMessage(socket, {
-        channel: 'slow-leave/general',
-        event: 'message',
-      }),
-      { ok: false, error: 'Not subscribed' },
-    )
+
+    const reply = await subscriptions.handleMessage(socket, {
+      channel: 'slow-leave/general',
+      event: 'message',
+    })
+
+    assert.deepEqual(reply, { ok: false, error: 'Not subscribed' })
     assert.deepEqual(
       subscriptions.relayWhisper(socket, {
         channel: 'slow-leave/general',
@@ -197,9 +194,12 @@ test.group('channel subscriptions', () => {
 
     finishLeave.resolve()
 
-    assert.isTrue(await leaving)
+    const leavingResult = await leaving
+    assert.isTrue(leavingResult)
     assert.lengthOf(logger.warnings, 1)
-    assert.isFalse(await subscriptions.leave(socket, 'slow-leave/general'))
+
+    const left = await subscriptions.leave(socket, 'slow-leave/general')
+    assert.isFalse(left)
   })
 
   test('removes presence membership before waiting for another channel operation', async ({ assert }) => {
@@ -210,11 +210,11 @@ test.group('channel subscriptions', () => {
       static pattern = 'serialized-presence/:roomId'
       static options = { presence: true }
 
-      getPresenceInfo(socket: any) {
+      getPresenceInfo(socket: AuthenticatedSocket<TestUser>) {
         return { id: socket.id, data: { name: socket.id } }
       }
 
-      async onJoin(socket: any) {
+      async onJoin(socket: AuthenticatedSocket<TestUser>) {
         if (socket.id === 'socket-2') {
           secondJoinStarted.resolve()
           await finishSecondJoin.promise
@@ -223,15 +223,15 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
+    router.register(PresenceChannel)
     const presence = new PresenceManager()
-    const firstSocket = makeSocket('socket-1')
-    const secondSocket = makeSocket('socket-2')
+    const firstSocket = makeAuthenticatedSocket('socket-1')
+    const secondSocket = makeAuthenticatedSocket('socket-2')
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
@@ -243,18 +243,21 @@ test.group('channel subscriptions', () => {
 
     assert.equal(subscriptions.subscriptionCountFor(firstSocket.id), 0)
     assert.deepEqual(subscriptions.getSocketIds('serialized-presence/general'), [])
-    assert.deepEqual(
-      await subscriptions.handleMessage(firstSocket, {
-        channel: 'serialized-presence/general',
-        event: 'message',
-      }),
-      { ok: false, error: 'Not subscribed' },
-    )
+
+    const reply = await subscriptions.handleMessage(firstSocket, {
+      channel: 'serialized-presence/general',
+      event: 'message',
+    })
+
+    assert.deepEqual(reply, { ok: false, error: 'Not subscribed' })
 
     finishSecondJoin.resolve()
 
-    assert.isTrue((await secondSubscribe).created)
-    assert.isTrue(await firstLeave)
+    const secondSubscribeResult = await secondSubscribe
+    assert.isTrue(secondSubscribeResult.created)
+
+    const firstLeaveResult = await firstLeave
+    assert.isTrue(firstLeaveResult)
     assert.deepEqual(subscriptions.getSocketIds('serialized-presence/general'), [secondSocket.id])
   })
 
@@ -265,7 +268,7 @@ test.group('channel subscriptions', () => {
     class ChatChannel extends BaseChannel {
       static pattern = 'concurrent/:roomId'
 
-      async onJoin(socket: any) {
+      async onJoin(socket: AuthenticatedSocket<TestUser>) {
         if (socket.id === 'socket-1') {
           firstJoinStarted.resolve()
           await releaseFirstJoin.promise
@@ -274,18 +277,18 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
+    router.register(ChatChannel)
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
     })
 
-    const firstSubscription = subscriptions.subscribe(makeSocket('socket-1'), 'concurrent/general')
+    const firstSubscription = subscriptions.subscribe(makeAuthenticatedSocket('socket-1'), 'concurrent/general')
     await firstJoinStarted.promise
 
-    const secondSubscription = subscriptions.subscribe(makeSocket('socket-2'), 'concurrent/general')
+    const secondSubscription = subscriptions.subscribe(makeAuthenticatedSocket('socket-2'), 'concurrent/general')
 
     const secondCompletedFirst = await Promise.race([
       secondSubscription.then(() => true),
@@ -304,22 +307,27 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
-    const socket = makeSocket()
+    router.register(ChatChannel)
+    const socket = makeAuthenticatedSocket()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       limits: { maxSubscriptionsPerSocket: 1, maxChannelNameLength: 12 },
     })
 
-    assert.isTrue((await subscriptions.subscribe(socket, 'chat/first')).created)
-    assert.deepEqual(await subscriptions.subscribe(socket, 'chat/second'), {
+    const subscription = await subscriptions.subscribe(socket, 'chat/first')
+    assert.isTrue(subscription.created)
+
+    const secondSubscription = await subscriptions.subscribe(socket, 'chat/second')
+    assert.deepEqual(secondSubscription, {
       ack: { ok: false, error: 'Socket subscription limit exceeded' },
       created: false,
     })
-    assert.deepEqual(await subscriptions.subscribe(socket, 'chat/name-too-long'), {
+
+    const thirdSubscription = await subscriptions.subscribe(socket, 'chat/name-too-long')
+    assert.deepEqual(thirdSubscription, {
       ack: { ok: false, error: 'Channel name is too long' },
       created: false,
     })
@@ -333,10 +341,12 @@ test.group('channel subscriptions', () => {
     class ParentChannel extends BaseChannel {
       static pattern = 'decorated/:roomId'
 
+      @onMessage('inherited')
       inherited() {
         return `parent:${this.params.roomId}`
       }
 
+      @onMessage('overridden')
       overridden() {
         return 'parent'
       }
@@ -345,53 +355,37 @@ test.group('channel subscriptions', () => {
     class ChildChannel extends ParentChannel {
       prefix = 'child'
 
-      overridden() {
+      @onMessage('overridden')
+      override overridden() {
         return `${this.prefix}:${this.params.roomId}`
       }
     }
 
-    onMessage('inherited')(
-      ParentChannel.prototype,
-      'inherited',
-      Object.getOwnPropertyDescriptor(ParentChannel.prototype, 'inherited')!,
-    )
-    onMessage('overridden')(
-      ParentChannel.prototype,
-      'overridden',
-      Object.getOwnPropertyDescriptor(ParentChannel.prototype, 'overridden')!,
-    )
-    onMessage('overridden')(
-      ChildChannel.prototype,
-      'overridden',
-      Object.getOwnPropertyDescriptor(ChildChannel.prototype, 'overridden')!,
-    )
-
     const router = new ChannelRouter()
-    router.register(ChildChannel as any)
-    const socket = makeSocket()
+    router.register(ChildChannel)
+    const socket = makeAuthenticatedSocket()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
     })
 
     await subscriptions.subscribe(socket, 'decorated/general')
 
-    assert.deepEqual(
-      await subscriptions.handleMessage(socket, {
-        channel: 'decorated/general',
-        event: 'inherited',
-      }),
-      { ok: true, data: 'parent:general' },
-    )
-    assert.deepEqual(
-      await subscriptions.handleMessage(socket, {
-        channel: 'decorated/general',
-        event: 'overridden',
-      }),
-      { ok: true, data: 'child:general' },
-    )
+    const reply = await subscriptions.handleMessage(socket, {
+      channel: 'decorated/general',
+      event: 'inherited',
+    })
+
+    assert.deepEqual(reply, { ok: true, data: 'parent:general' })
+
+    const secondReply = await subscriptions.handleMessage(socket, {
+      channel: 'decorated/general',
+      event: 'overridden',
+    })
+
+    assert.deepEqual(secondReply, { ok: true, data: 'child:general' })
   })
 
   test('release removes every subscription before running leave hooks', async ({ assert }) => {
@@ -399,20 +393,20 @@ test.group('channel subscriptions', () => {
       static pattern = 'chat/:roomId'
       static leftChannels: string[] = []
 
-      async onLeave(_socket: any) {
+      async onLeave(_socket: unknown) {
         ChatChannel.leftChannels.push(this.params.roomId)
       }
     }
 
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
+    router.register(ChatChannel)
 
-    const socket = makeSocket()
+    const socket = makeAuthenticatedSocket()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
     })
 
     await subscriptions.subscribe(socket, 'chat/general')
@@ -442,33 +436,35 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(FailingPresenceChannel as any)
+    router.register(FailingPresenceChannel)
 
-    const socket = makeSocket()
+    const socket = makeAuthenticatedSocket()
     const presence = new PresenceManager()
-    let subscriptions: ChannelSubscriptions
+    const socketService = new RecordingSocketService()
 
-    const socketService = makeSocketService((channelName) => {
-      return subscriptions.getSocketIds(channelName)
-    })
-
-    subscriptions = new ChannelSubscriptions({
+    const subscriptions = new ChannelSubscriptions({
       socketService,
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
-    assert.deepEqual(await subscriptions.subscribe(socket, 'presence/general'), {
+    socketService.subscribersOf = (channelName) => subscriptions.getSocketIds(channelName)
+
+    const subscription = await subscriptions.subscribe(socket, 'presence/general')
+    assert.deepEqual(subscription, {
       created: false,
       ack: {
         ok: false,
         error: 'Join failed',
       },
     })
+
     assert.equal(subscriptions.subscriptionCountFor(socket.id), 0)
     assert.deepEqual(subscriptions.getSocketIds('presence/general'), [])
-    assert.equal(await presence.count('presence/general'), 0)
+
+    const count = await presence.count('presence/general')
+    assert.equal(count, 0)
   })
 
   test('rollback presence when distributed snapshot fails during join', async ({ assert }) => {
@@ -482,30 +478,32 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
+    router.register(PresenceChannel)
 
-    const socket = makeSocket()
+    const socket = makeAuthenticatedSocket()
     const presence = new PresenceManager()
     presence.setSocketFetcher(async () => {
       throw new Error('distributed snapshot timeout')
     })
 
-    const socketService = makeSocketService()
+    const socketService = new RecordingSocketService()
 
     const subscriptions = new ChannelSubscriptions({
       socketService,
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
-    assert.deepEqual(await subscriptions.subscribe(socket, 'presence/general'), {
+    const subscription = await subscriptions.subscribe(socket, 'presence/general')
+    assert.deepEqual(subscription, {
       created: false,
       ack: {
         ok: false,
         error: 'Join failed',
       },
     })
+
     assert.equal(subscriptions.subscriptionCountFor(socket.id), 0)
     assert.deepEqual(subscriptions.getSocketIds('presence/general'), [])
     assert.isFalse(presence.hasLocal('presence/general', socket.id))
@@ -528,19 +526,20 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(FlakyChannel as any)
+    router.register(FlakyChannel)
 
-    const socket = makeSocket()
+    const socket = makeAuthenticatedSocket()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
     })
 
     const failed = await subscriptions.subscribe(socket, 'flaky/general')
 
     FlakyChannel.shouldFail = false
+
     const retried = await subscriptions.subscribe(socket, 'flaky/general')
 
     assert.deepEqual(failed, {
@@ -550,6 +549,7 @@ test.group('channel subscriptions', () => {
         error: 'Join failed',
       },
     })
+
     assert.equal(subscriptions.subscriptionCountFor(socket.id), 1)
     assert.isTrue(retried.created)
     assert.isTrue(retried.ack.ok)
@@ -562,11 +562,11 @@ test.group('channel subscriptions', () => {
       static pattern = 'presence-targets/:roomId'
       static options = { presence: true }
 
-      getPresenceInfo(socket: any) {
-        return { id: socket.user.id, data: { name: socket.user.fullName } }
+      getPresenceInfo(socket: AuthenticatedSocket<TestUser>) {
+        return { id: socket.getUserOrFail().id, data: { name: socket.getUserOrFail().fullName } }
       }
 
-      async onMemberJoin(socket: any) {
+      async onMemberJoin(socket: AuthenticatedSocket<TestUser>) {
         if (socket.id === 'socket-2') {
           throw new Error('boom')
         }
@@ -574,26 +574,24 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
+    router.register(PresenceChannel)
 
-    const firstSocket = makeSocket('socket-1')
-    const secondSocket = makeSocket('socket-2')
-    secondSocket.user = { id: 'user-2', fullName: 'Grace' }
+    const firstSocket = makeAuthenticatedSocket('socket-1')
+    const secondSocket = makeAuthenticatedSocket('socket-2', { id: 'user-2', fullName: 'Grace' })
     const presence = new PresenceManager()
-    let subscriptions: ChannelSubscriptions
+    const socketService = new RecordingSocketService()
 
-    const socketService = makeSocketService((channelName) => {
-      return subscriptions.getSocketIds(channelName)
-    })
-
-    subscriptions = new ChannelSubscriptions({
+    const subscriptions = new ChannelSubscriptions({
       socketService,
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
+    socketService.subscribersOf = (channelName) => subscriptions.getSocketIds(channelName)
+
     await subscriptions.subscribe(firstSocket, 'presence-targets/general')
+
     const failed = await subscriptions.subscribe(secondSocket, 'presence-targets/general')
 
     assert.deepEqual(failed, {
@@ -603,19 +601,21 @@ test.group('channel subscriptions', () => {
         error: 'Join failed',
       },
     })
+
     assert.deepEqual(subscriptions.getSocketIds('presence-targets/general'), [firstSocket.id])
     assert.equal(subscriptions.subscriptionCountFor(secondSocket.id), 0)
     assert.isFalse(presence.hasLocal('presence-targets/general', secondSocket.id))
-    assert.equal(await presence.count('presence-targets/general'), 1)
+
+    const count = await presence.count('presence-targets/general')
+    assert.equal(count, 1)
     // The failure is answered after the leave hooks, which announced the removal.
     assert.deepInclude(socketService.broadcasts.at(-1), {
       event: 'presence:update',
       recipients: [firstSocket.id],
     })
+
     assert.notInclude(
-      socketService.broadcasts.flatMap((broadcast: Record<string, unknown>) => {
-        return broadcast.recipients as string[]
-      }),
+      socketService.broadcasts.flatMap((broadcast) => broadcast.recipients),
       secondSocket.id,
     )
   })
@@ -627,26 +627,28 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
+    router.register(PresenceChannel)
 
-    const socket = makeSocket()
+    const socket = makeAuthenticatedSocket()
     const presence = new PresenceManager()
-    const socketService = makeSocketService()
+    const socketService = new RecordingSocketService()
 
     const subscriptions = new ChannelSubscriptions({
       socketService,
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
-    assert.deepEqual(await subscriptions.subscribe(socket, 'presence/general'), {
+    const subscription = await subscriptions.subscribe(socket, 'presence/general')
+    assert.deepEqual(subscription, {
       created: false,
       ack: {
         ok: false,
         error: 'Presence channels must implement getPresenceInfo(socket)',
       },
     })
+
     assert.equal(subscriptions.subscriptionCountFor(socket.id), 0)
     assert.isFalse(presence.hasLocal('presence/general', socket.id))
     assert.deepEqual(socket.raw.data, {})
@@ -668,19 +670,20 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
+    router.register(PresenceChannel)
 
-    const socket = makeSocket()
+    const socket = makeAuthenticatedSocket()
     const presence = new PresenceManager()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
     const first = await subscriptions.subscribe(socket, 'online/general')
+
     const second = await subscriptions.subscribe(socket, 'online/general')
 
     assert.isTrue(first.created)
@@ -702,26 +705,28 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
-    const socket = makeSocket()
+    router.register(PresenceChannel)
+    const socket = makeAuthenticatedSocket()
     const presence = new PresenceManager()
-    const logger = makeLogger()
+    const logger = new RecordingLogger()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
       logger,
       presenceManager: presence,
     })
 
-    assert.isTrue((await subscriptions.subscribe(socket, 'online/general')).created)
-    const presenceByChannel = socket.raw.data[PRESENCE_DATA_KEY] as Record<string, Record<string, unknown>>
-    presenceByChannel['online/general'].counter = 1n
+    const subscription = await subscriptions.subscribe(socket, 'online/general')
+    assert.isTrue(subscription.created)
+    storedPresence(socket.raw, 'online/general').counter = 1n
 
-    assert.deepEqual(await subscriptions.subscribe(socket, 'online/general'), {
+    const secondSubscription = await subscriptions.subscribe(socket, 'online/general')
+    assert.deepEqual(secondSubscription, {
       ack: { ok: false, error: 'Subscription response is not serializable' },
       created: false,
     })
+
     assert.deepEqual(subscriptions.getSocketIds('online/general'), [socket.id])
     assert.equal(subscriptions.subscriptionCountFor(socket.id), 1)
     assert.lengthOf(logger.warnings, 1)
@@ -748,21 +753,20 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
+    router.register(PresenceChannel)
 
-    const socket = makeSocket()
+    const socket = makeAuthenticatedSocket()
     const presence = new PresenceManager()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
     const result = await subscriptions.subscribe(socket, 'team/core')
-    const presenceData = result.ack.presenceData as PresenceData | undefined
-    const member = presenceData?.users[0]
+    const member = ackPresence(result.ack).users[0]
 
     assert.isTrue(result.ack.ok)
     assert.equal(member?.id, 'user-1')
@@ -778,19 +782,19 @@ test.group('channel subscriptions', () => {
       static pattern = 'distributed/:roomId'
       static options = { presence: true }
 
-      getPresenceInfo(socket: any) {
+      getPresenceInfo(socket: AuthenticatedSocket<TestUser>) {
         return {
-          id: socket.user.id,
-          data: { name: socket.user.fullName },
+          id: socket.getUserOrFail().id,
+          data: { name: socket.getUserOrFail().fullName },
         }
       }
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
+    router.register(PresenceChannel)
 
-    const socket = makeSocket('socket-1')
-    const remoteRawSocket = { id: 'socket-2', data: {} } as any
+    const socket = makeAuthenticatedSocket('socket-1')
+    const remoteRawSocket: PresenceSocket = { id: 'socket-2', data: {} }
     const presence = new PresenceManager()
 
     presence.join('distributed/general', remoteRawSocket, {
@@ -802,14 +806,14 @@ test.group('channel subscriptions', () => {
     })
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
     const result = await subscriptions.subscribe(socket, 'distributed/general')
-    const presenceData = result.ack.presenceData as PresenceData | undefined
+    const presenceData = ackPresence(result.ack)
 
     assert.isTrue(result.ack.ok)
     assert.equal(presenceData?.count, 2)
@@ -828,8 +832,8 @@ test.group('channel subscriptions', () => {
       static joins = 0
       static leaves = 0
 
-      getPresenceInfo(socket: any) {
-        return { id: socket.user.id, data: { name: socket.user.fullName } }
+      getPresenceInfo(socket: AuthenticatedSocket<TestUser>) {
+        return { id: socket.getUserOrFail().id, data: { name: socket.getUserOrFail().fullName } }
       }
 
       async onMemberJoin() {
@@ -850,16 +854,15 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
-    const firstSocket = makeSocket('socket-1')
-    const secondSocket = makeSocket('socket-2')
-    secondSocket.user = { id: 'user-1', fullName: 'Ada from another tab' }
+    router.register(PresenceChannel)
+    const firstSocket = makeAuthenticatedSocket('socket-1')
+    const secondSocket = makeAuthenticatedSocket('socket-2', { id: 'user-1', fullName: 'Ada from another tab' })
     const presence = new PresenceManager()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
@@ -868,7 +871,7 @@ test.group('channel subscriptions', () => {
       subscriptions.subscribe(secondSocket, 'multi-tab/general'),
     ])
 
-    const secondPresence = second.ack.presenceData as PresenceData
+    const secondPresence = ackPresence(second.ack)
 
     assert.equal(secondPresence.count, 1)
     assert.lengthOf(secondPresence.users, 1)
@@ -877,11 +880,15 @@ test.group('channel subscriptions', () => {
     assert.equal(PresenceChannel.joins, 2)
 
     await subscriptions.leave(firstSocket, 'multi-tab/general')
-    assert.equal(await presence.count('multi-tab/general'), 1)
+
+    const count = await presence.count('multi-tab/general')
+    assert.equal(count, 1)
     assert.equal(PresenceChannel.memberLeaves, 0)
 
     await subscriptions.leave(secondSocket, 'multi-tab/general')
-    assert.equal(await presence.count('multi-tab/general'), 0)
+
+    const secondCount = await presence.count('multi-tab/general')
+    assert.equal(secondCount, 0)
     assert.equal(PresenceChannel.memberLeaves, 1)
     assert.equal(PresenceChannel.leaves, 2)
   })
@@ -904,7 +911,7 @@ test.group('channel subscriptions', () => {
         return { id: 'user-1', data: { name: 'Ada' } }
       }
 
-      async onMemberLeave(_socket: any, member: unknown) {
+      async onMemberLeave(_socket: unknown, member: unknown) {
         PresenceChannel.memberLeaves.push(member)
       }
 
@@ -914,14 +921,14 @@ test.group('channel subscriptions', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(PresenceChannel as any)
-    const socket = makeSocket()
+    router.register(PresenceChannel)
+    const socket = makeAuthenticatedSocket()
     const presence = new PresenceManager()
 
     const subscriptions = new ChannelSubscriptions({
-      socketService: makeSocketService(),
+      socketService: new RecordingSocketService(),
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
       presenceManager: presence,
     })
 
@@ -931,14 +938,16 @@ test.group('channel subscriptions', () => {
     assert.equal(PresenceChannel.presenceReads, 1)
     assert.deepEqual(PresenceChannel.memberLeaves, [{ id: 'user-1', name: 'Ada' }])
     assert.equal(PresenceChannel.leaves, 1)
-    assert.equal(await presence.count('stable-member/general'), 0)
+
+    const count = await presence.count('stable-member/general')
+    assert.equal(count, 0)
     assert.deepEqual(socket.raw.data, {})
   })
 
   test('deduplicates distributed presence using the earliest connection metadata', async ({ assert }) => {
     const presence = new PresenceManager()
-    const first = { id: 'socket-z', data: {} } as any
-    const second = { id: 'socket-a', data: {} } as any
+    const first: PresenceSocket = { id: 'socket-z', data: {} }
+    const second: PresenceSocket = { id: 'socket-a', data: {} }
     presence.join('distributed/general', first, {
       id: 'user-1',
       data: { name: 'First' },
@@ -948,10 +957,8 @@ test.group('channel subscriptions', () => {
       data: { name: 'Second' },
     })
 
-    const presenceByChannel = first.data[PRESENCE_DATA_KEY] as Record<string, Record<string, unknown>>
-    presenceByChannel['distributed/general'].joinedAt = new Date('2026-08-03T08:00:00.000Z')
-    const secondPresenceByChannel = second.data[PRESENCE_DATA_KEY] as Record<string, Record<string, unknown>>
-    secondPresenceByChannel['distributed/general'].joinedAt = new Date('2026-08-03T09:00:00.000Z')
+    storedPresence(first, 'distributed/general').joinedAt = new Date('2026-08-03T08:00:00.000Z')
+    storedPresence(second, 'distributed/general').joinedAt = new Date('2026-08-03T09:00:00.000Z')
     presence.setSocketFetcher(async () => [second, first])
 
     const snapshot = await presence.snapshot('distributed/general')
