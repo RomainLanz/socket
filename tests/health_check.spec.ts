@@ -47,7 +47,7 @@ test.group('socket health check', () => {
     const httpServer = createServer()
     const socket = new SocketService()
 
-    await socket.boot(httpServer, {}, new ChannelRouter(), makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: makeLogger() })
 
     try {
       const result = await new SocketHealthCheck(socket).run()
@@ -76,7 +76,7 @@ test.group('socket health check', () => {
     assert.equal(unhealthyReport.status, 'error')
 
     const httpServer = createServer()
-    await socket.boot(httpServer, {}, new ChannelRouter(), makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: makeLogger() })
 
     try {
       const healthyReport = await healthChecks.run()
@@ -94,7 +94,7 @@ test.group('socket health check', () => {
     const httpServer = createServer()
     const socket = new SocketService()
 
-    await socket.boot(httpServer, {}, new ChannelRouter(), makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: makeLogger() })
     await socket.close()
 
     try {

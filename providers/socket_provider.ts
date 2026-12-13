@@ -80,7 +80,13 @@ export default class SocketProvider {
     }
 
     try {
-      await socket.boot(httpServer, config, router, logger, this.#createUpgradeContextRunner(config, server))
+      await socket.boot({
+        httpServer,
+        config,
+        channelRouter: router,
+        logger,
+        runWithHttpContext: this.#createUpgradeContextRunner(config, server),
+      })
       this.app.terminating(async () => {
         try {
           await socket.closeWebSockets(SERVER_GOING_AWAY_CODE, SERVER_GOING_AWAY_REASON)

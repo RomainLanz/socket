@@ -76,16 +76,28 @@ export class ChannelSubscriptions<User = unknown> {
     }
   }
 
-  constructor(
-    private socketService: SocketService<User>,
-    private channelRouter: ChannelRouter,
-    private logger: Logger,
-    private presenceManager?: PresenceManager,
-    private limits?: ChannelSubscriptionLimits,
-  ) {}
+  #socketService: SocketService<User>
+  #channelRouter: ChannelRouter
+  #logger: Logger
+  #presenceManager: PresenceManager | undefined
+  #limits: ChannelSubscriptionLimits | undefined
+
+  constructor(options: {
+    socketService: SocketService<User>
+    channelRouter: ChannelRouter
+    logger: Logger
+    presenceManager?: PresenceManager
+    limits?: ChannelSubscriptionLimits
+  }) {
+    this.#socketService = options.socketService
+    this.#channelRouter = options.channelRouter
+    this.#logger = options.logger
+    this.#presenceManager = options.presenceManager
+    this.#limits = options.limits
+  }
 
   setPresenceManager(presenceManager: PresenceManager): void {
-    this.presenceManager = presenceManager
+    this.#presenceManager = presenceManager
   }
 
   async subscribe(socket: AuthenticatedSocket<User>, channelName: string): Promise<ChannelSubscribeResult> {
@@ -99,21 +111,21 @@ export class ChannelSubscriptions<User = unknown> {
       return existing
     }
 
-    if (this.limits && channelName.length > this.limits.maxChannelNameLength) {
+    if (this.#limits && channelName.length > this.#limits.maxChannelNameLength) {
       return {
         ack: { ok: false, error: 'Channel name is too long' },
         created: false,
       }
     }
 
-    if (this.limits && this.#storage.channelNamesFor(socket.id).length >= this.limits.maxSubscriptionsPerSocket) {
+    if (this.#limits && this.#storage.channelNamesFor(socket.id).length >= this.#limits.maxSubscriptionsPerSocket) {
       return {
         ack: { ok: false, error: 'Socket subscription limit exceeded' },
         created: false,
       }
     }
 
-    const result = await this.channelRouter.authorize(socket, channelName)
+    const result = await this.#channelRouter.authorize(socket, channelName)
 
     if (!result.success) {
       if ('cause' in result && !(result.cause instanceof SocketResponseError)) {
@@ -148,7 +160,7 @@ export class ChannelSubscriptions<User = unknown> {
 
     const attempts = this.#attempts.get(socket.id) ?? new Map()
     this.#attempts.set(socket.id, attempts.set(channelName, attempt))
-    result.instance.$setContext(this.socketService, channelName, result.params, this.presenceManager)
+    result.instance.$setContext(this.#socketService, channelName, result.params, this.#presenceManager)
 
     let presenceData: Record<string, unknown> | PresenceData | null = result.presenceData
     let presenceSnapshot: PresenceData | null = null
@@ -157,10 +169,10 @@ export class ChannelSubscriptions<User = unknown> {
     try {
       if (this.#usesPresence(result.instance)) {
         const presenceInfo = result.instance.$getPresenceInfo(socket)
-        const joinedUser = this.presenceManager!.join(channelName, socket.raw, presenceInfo)
+        const joinedUser = this.#presenceManager!.join(channelName, socket.raw, presenceInfo)
         const { joinedAt: _joinedAt, ...member } = joinedUser
 
-        presenceSnapshot = await this.presenceManager!.snapshot(channelName)
+        presenceSnapshot = await this.#presenceManager!.snapshot(channelName)
         presenceData = presenceSnapshot
         const visibleUser = presenceSnapshot.users.find((user) => user.id === presenceInfo.id)
         const wasPresent = Boolean(visibleUser && visibleUser !== joinedUser)
@@ -182,7 +194,7 @@ export class ChannelSubscriptions<User = unknown> {
         // Members may have joined or left while the hooks ran. Each local
         // member's data was validated by its own join and remote members
         // arrive as JSON, so the fresh snapshot needs no serialization check.
-        presenceSnapshot = await this.presenceManager!.snapshot(channelName)
+        presenceSnapshot = await this.#presenceManager!.snapshot(channelName)
         presenceData = presenceSnapshot
       } else {
         try {
@@ -206,7 +218,7 @@ export class ChannelSubscriptions<User = unknown> {
       this.#storage.set(socket.id, channelName, attempt.subscription)
 
       if (presenceSnapshot) {
-        this.socketService
+        this.#socketService
           .to(channelName)
           .except(socket.id)
           .emit('presence:update', ChannelSubscriptions.#serializePresenceData(presenceSnapshot))
@@ -290,7 +302,7 @@ export class ChannelSubscriptions<User = unknown> {
     this.#storage.delete(socket.id, subscription.channelName)
     // Decided now, so of several sockets of one member leaving together
     // only the last one removed runs onMemberLeave.
-    const lastLocalUser = this.presenceManager?.leave(subscription.channelName, socket.raw)
+    const lastLocalUser = this.#presenceManager?.leave(subscription.channelName, socket.raw)
 
     const attempts = this.#attempts.get(socket.id)
 
@@ -327,8 +339,8 @@ export class ChannelSubscriptions<User = unknown> {
 
     if (this.#usesPresence(subscription.instance)) {
       try {
-        let presenceData = await this.presenceManager!.snapshot(channelName)
-        this.socketService
+        let presenceData = await this.#presenceManager!.snapshot(channelName)
+        this.#socketService
           .to(channelName)
           .emit('presence:update', ChannelSubscriptions.#serializePresenceData(presenceData))
 
@@ -337,7 +349,7 @@ export class ChannelSubscriptions<User = unknown> {
           // Skipping the leave then is the lesser evil: that member gets two
           // onMemberJoin and one onMemberLeave, instead of a leave while present.
           if (duringJoin) {
-            presenceData = await this.presenceManager!.snapshot(channelName)
+            presenceData = await this.#presenceManager!.snapshot(channelName)
           }
           if (!presenceData.users.some((user) => user.id === lastLocalUser.id)) {
             const { joinedAt: _joinedAt, ...member } = lastLocalUser
@@ -396,7 +408,7 @@ export class ChannelSubscriptions<User = unknown> {
       return { ok: false, error: 'Not subscribed' }
     }
 
-    this.socketService.to(payload.channel).except(socket.id).emit(`client:${payload.event}`, payload.data)
+    this.#socketService.to(payload.channel).except(socket.id).emit(`client:${payload.event}`, payload.data)
 
     return { ok: true }
   }
@@ -421,14 +433,14 @@ export class ChannelSubscriptions<User = unknown> {
 
   #warn(message: string, error: unknown): void {
     try {
-      this.logger.warn(message, error)
+      this.#logger.warn(message, error)
     } catch {
       // Logging must never change the socket protocol outcome.
     }
   }
 
   #usesPresence(instance: BaseChannel<any, any>): boolean {
-    return Boolean((instance.constructor as typeof BaseChannel).options?.presence && this.presenceManager)
+    return Boolean((instance.constructor as typeof BaseChannel).options?.presence && this.#presenceManager)
   }
 
   async #refreshExistingSubscription(
@@ -473,10 +485,10 @@ export class ChannelSubscriptions<User = unknown> {
   }
 
   async #getPresenceData(socket: AuthenticatedSocket<User>, channelName: string): Promise<PresenceData | undefined> {
-    if (!this.presenceManager?.hasLocal(channelName, socket.id)) {
+    if (!this.#presenceManager?.hasLocal(channelName, socket.id)) {
       return undefined
     }
 
-    return this.presenceManager.snapshot(channelName)
+    return this.#presenceManager.snapshot(channelName)
   }
 }

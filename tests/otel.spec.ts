@@ -126,7 +126,7 @@ test.group('socket instrumentation', (group) => {
     instrumentation.setMeterProvider(meterProvider)
     const httpServer = createServer()
     const socket = new SocketService()
-    await socket.boot(httpServer, {}, new ChannelRouter(), makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: makeLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -173,7 +173,7 @@ test.group('socket instrumentation', (group) => {
     const disconnected = Promise.withResolvers<void>()
     router.register(SlowChannel as any)
     socket.on('disconnect', () => disconnected.resolve())
-    await socket.boot(httpServer, {}, router, makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -234,7 +234,7 @@ test.group('socket instrumentation', (group) => {
     const socket = new SocketService()
     const router = new ChannelRouter()
     router.register(ChatChannel as any)
-    await socket.boot(httpServer, {}, router, makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -275,7 +275,7 @@ test.group('socket instrumentation', (group) => {
     const router = new ChannelRouter()
     router.register(ChatChannel as any)
 
-    await socket.boot(httpServer, {}, router, makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -339,7 +339,7 @@ test.group('socket instrumentation', (group) => {
     const router = new ChannelRouter()
     router.register(ChatChannel as any)
 
-    await socket.boot(httpServer, {}, router, makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 

@@ -43,6 +43,7 @@ async function waitFor(assertion: () => boolean, timeout = 5000): Promise<void> 
     if (assertion()) {
       return
     }
+
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
 
@@ -148,7 +149,7 @@ test.group('socket service whispers', () => {
     const router = new ChannelRouter()
     router.register(ChatChannel as any)
 
-    await socket.boot(httpServer, {}, router, makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
     const port = await listen(httpServer)
     const sender = await connectClient(port)
     const peer = await connectClient(port)
@@ -219,7 +220,12 @@ test.group('socket service whispers', () => {
       connectedSocketIds.push(connectedSocket.id)
     })
 
-    await socket.boot(httpServer, { websocket: { maxBufferedAmount: 1024 } }, router, makeLogger())
+    await socket.boot({
+      httpServer,
+      config: { websocket: { maxBufferedAmount: 1024 } },
+      channelRouter: router,
+      logger: makeLogger(),
+    })
     const port = await listen(httpServer)
     const sender = await connectClient(port)
     const peer = await connectClient(port)
@@ -286,7 +292,7 @@ test.group('socket service whispers', () => {
     const router = new ChannelRouter()
     router.register(ChatChannel as any)
 
-    await socket.boot(httpServer, {}, router, makeLogger())
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 

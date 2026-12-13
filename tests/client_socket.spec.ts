@@ -55,6 +55,7 @@ async function waitFor(assertion: () => boolean, timeout = 5000): Promise<void> 
     if (assertion()) {
       return
     }
+
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
 
@@ -312,7 +313,7 @@ test.group('client socket', () => {
     })
     const router = new ChannelRouter()
     router.register(SlowChannel)
-    await socketService.boot(httpServer, {}, router, { warn() {}, info() {} } as any)
+    await socketService.boot({ httpServer, config: {}, channelRouter: router, logger: { warn() {}, info() {} } as any })
     const port = await listen(httpServer)
 
     const client = new ClientSocket({
@@ -561,7 +562,12 @@ test.group('client socket', () => {
       connections += 1
       socket.disconnect()
     })
-    await socketService.boot(httpServer, {}, new ChannelRouter(), { warn() {}, info() {} } as any)
+    await socketService.boot({
+      httpServer,
+      config: {},
+      channelRouter: new ChannelRouter(),
+      logger: { warn() {}, info() {} } as any,
+    })
     const port = await listen(httpServer)
 
     const client = new ClientSocket({
@@ -1025,7 +1031,7 @@ test.group('client socket', () => {
     const socketService = new SocketService()
     const router = new ChannelRouter()
     router.register(NewsChannel)
-    await socketService.boot(httpServer, {}, router, { warn() {}, info() {} } as any)
+    await socketService.boot({ httpServer, config: {}, channelRouter: router, logger: { warn() {}, info() {} } as any })
     const port = await listen(httpServer)
     const client = new ClientSocket({ url: `http://127.0.0.1:${port}`, autoReconnect: false })
     const items: unknown[] = []

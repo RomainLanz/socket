@@ -259,6 +259,18 @@ interface SocketServiceRuntime<User> {
   hooksDeadline?: number
 }
 
+/**
+ * What the socket service needs to start: the HTTP server to attach to, the package config, the
+ * channel router, a logger, and a runner that gives each upgrade request an HTTP context.
+ */
+export interface SocketServiceBootOptions<User> {
+  httpServer: HttpServer
+  config: SocketConfig<User>
+  channelRouter: ChannelRouter
+  logger: Logger
+  runWithHttpContext: SocketUpgradeContextRunner
+}
+
 interface SocketServiceBootOperation<User> {
   kind: 'boot'
   promise: Promise<void>
@@ -409,19 +421,15 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     this.#configurePresenceFetcher(this.#bus)
   }
 
-  boot(
-    httpServer: HttpServer,
-    config: SocketConfig<User>,
-    channelRouter: ChannelRouter,
-    logger: Logger,
-    runWithHttpContext: SocketUpgradeContextRunner,
-  ): Promise<void> {
+  boot(options: SocketServiceBootOptions<User>): Promise<void> {
     if (this.#lifecycle.status === 'ready') {
       return Promise.resolve()
     }
+
     if (this.#lifecycle.status === 'starting') {
       return this.#lifecycle.operation.promise
     }
+
     if (this.#lifecycle.status === 'stopping') {
       return Promise.reject(new Error('Socket service is stopping'))
     }
@@ -430,7 +438,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       return Promise.reject(new Error('Socket service must be closed before rebooting'))
     }
 
-    this.#logger = logger
+    this.#logger = options.logger
     const deferred = Promise.withResolvers<void>()
 
     const operation: SocketServiceBootOperation<User> = {
@@ -441,22 +449,14 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
     this.#lifecycle = { status: 'starting', operation }
 
-    void this.#boot(httpServer, config, channelRouter, logger, runWithHttpContext, operation).then(
-      deferred.resolve,
-      deferred.reject,
-    )
+    void this.#boot(options, operation).then(deferred.resolve, deferred.reject)
 
     return operation.promise
   }
 
-  async #boot(
-    httpServer: HttpServer,
-    config: SocketConfig<User>,
-    channelRouter: ChannelRouter,
-    logger: Logger,
-    runWithHttpContext: SocketUpgradeContextRunner,
-    operation: SocketServiceBootOperation<User>,
-  ): Promise<void> {
+  async #boot(options: SocketServiceBootOptions<User>, operation: SocketServiceBootOperation<User>): Promise<void> {
+    const { httpServer, config, channelRouter, logger, runWithHttpContext } = options
+
     try {
       const websocketConfig = config.websocket
       const heartbeatConfig = resolveHeartbeatConfig(websocketConfig)
@@ -465,13 +465,13 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       this.#shutdownTimeout =
         parseDuration('websocket.shutdownTimeout', websocketConfig?.shutdownTimeout) ?? DEFAULT_SHUTDOWN_TIMEOUT
 
-      operation.channelSubscriptions = new ChannelSubscriptions(
-        this,
+      operation.channelSubscriptions = new ChannelSubscriptions({
+        socketService: this,
         channelRouter,
         logger,
-        this.#presenceManager ?? undefined,
-        inboundMessageConfig.subscriptionLimits,
-      )
+        presenceManager: this.#presenceManager ?? undefined,
+        limits: inboundMessageConfig.subscriptionLimits,
+      })
 
       if (config.transport) {
         operation.bus = new SocketBus(config.transport, {

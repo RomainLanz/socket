@@ -83,7 +83,7 @@ test.group('channel subscriptions', () => {
       return subscriptions.getSocketIds(channelName)
     })
 
-    subscriptions = new ChannelSubscriptions(socketService, router, makeLogger())
+    subscriptions = new ChannelSubscriptions({ socketService, channelRouter: router, logger: makeLogger() })
 
     assert.deepEqual(await subscriptions.subscribe(socket, 'chat/general'), {
       created: true,
@@ -167,7 +167,12 @@ test.group('channel subscriptions', () => {
     router.register(SlowLeaveChannel as any)
     const logger = makeLogger()
     const socket = makeSocket()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, logger)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger,
+    })
 
     await subscriptions.subscribe(socket, 'slow-leave/general')
     const leaving = subscriptions.leave(socket, 'slow-leave/general')
@@ -222,7 +227,13 @@ test.group('channel subscriptions', () => {
     const presence = new PresenceManager()
     const firstSocket = makeSocket('socket-1')
     const secondSocket = makeSocket('socket-2')
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     await subscriptions.subscribe(firstSocket, 'serialized-presence/general')
     const secondSubscribe = subscriptions.subscribe(secondSocket, 'serialized-presence/general')
@@ -264,7 +275,13 @@ test.group('channel subscriptions', () => {
 
     const router = new ChannelRouter()
     router.register(ChatChannel as any)
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger())
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+    })
+
     const firstSubscription = subscriptions.subscribe(makeSocket('socket-1'), 'concurrent/general')
     await firstJoinStarted.promise
 
@@ -290,9 +307,11 @@ test.group('channel subscriptions', () => {
     router.register(ChatChannel as any)
     const socket = makeSocket()
 
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), undefined, {
-      maxSubscriptionsPerSocket: 1,
-      maxChannelNameLength: 12,
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+      limits: { maxSubscriptionsPerSocket: 1, maxChannelNameLength: 12 },
     })
 
     assert.isTrue((await subscriptions.subscribe(socket, 'chat/first')).created)
@@ -350,7 +369,13 @@ test.group('channel subscriptions', () => {
     const router = new ChannelRouter()
     router.register(ChildChannel as any)
     const socket = makeSocket()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger())
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+    })
+
     await subscriptions.subscribe(socket, 'decorated/general')
 
     assert.deepEqual(
@@ -383,7 +408,12 @@ test.group('channel subscriptions', () => {
     router.register(ChatChannel as any)
 
     const socket = makeSocket()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger())
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+    })
 
     await subscriptions.subscribe(socket, 'chat/general')
     await subscriptions.subscribe(socket, 'chat/random')
@@ -422,7 +452,12 @@ test.group('channel subscriptions', () => {
       return subscriptions.getSocketIds(channelName)
     })
 
-    subscriptions = new ChannelSubscriptions(socketService, router, makeLogger(), presence)
+    subscriptions = new ChannelSubscriptions({
+      socketService,
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     assert.deepEqual(await subscriptions.subscribe(socket, 'presence/general'), {
       created: false,
@@ -456,7 +491,13 @@ test.group('channel subscriptions', () => {
     })
 
     const socketService = makeSocketService()
-    const subscriptions = new ChannelSubscriptions(socketService, router, makeLogger(), presence)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService,
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     assert.deepEqual(await subscriptions.subscribe(socket, 'presence/general'), {
       created: false,
@@ -490,7 +531,12 @@ test.group('channel subscriptions', () => {
     router.register(FlakyChannel as any)
 
     const socket = makeSocket()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger())
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+    })
 
     const failed = await subscriptions.subscribe(socket, 'flaky/general')
 
@@ -540,7 +586,12 @@ test.group('channel subscriptions', () => {
       return subscriptions.getSocketIds(channelName)
     })
 
-    subscriptions = new ChannelSubscriptions(socketService, router, makeLogger(), presence)
+    subscriptions = new ChannelSubscriptions({
+      socketService,
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     await subscriptions.subscribe(firstSocket, 'presence-targets/general')
     const failed = await subscriptions.subscribe(secondSocket, 'presence-targets/general')
@@ -581,7 +632,13 @@ test.group('channel subscriptions', () => {
     const socket = makeSocket()
     const presence = new PresenceManager()
     const socketService = makeSocketService()
-    const subscriptions = new ChannelSubscriptions(socketService, router, makeLogger(), presence)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService,
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     assert.deepEqual(await subscriptions.subscribe(socket, 'presence/general'), {
       created: false,
@@ -615,7 +672,13 @@ test.group('channel subscriptions', () => {
 
     const socket = makeSocket()
     const presence = new PresenceManager()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     const first = await subscriptions.subscribe(socket, 'online/general')
     const second = await subscriptions.subscribe(socket, 'online/general')
@@ -643,7 +706,13 @@ test.group('channel subscriptions', () => {
     const socket = makeSocket()
     const presence = new PresenceManager()
     const logger = makeLogger()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, logger, presence)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger,
+      presenceManager: presence,
+    })
 
     assert.isTrue((await subscriptions.subscribe(socket, 'online/general')).created)
     const presenceByChannel = socket.raw.data[PRESENCE_DATA_KEY] as Record<string, Record<string, unknown>>
@@ -683,7 +752,13 @@ test.group('channel subscriptions', () => {
 
     const socket = makeSocket()
     const presence = new PresenceManager()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     const result = await subscriptions.subscribe(socket, 'team/core')
     const presenceData = result.ack.presenceData as PresenceData | undefined
@@ -726,7 +801,12 @@ test.group('channel subscriptions', () => {
       return [socket.raw, remoteRawSocket]
     })
 
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     const result = await subscriptions.subscribe(socket, 'distributed/general')
     const presenceData = result.ack.presenceData as PresenceData | undefined
@@ -775,7 +855,13 @@ test.group('channel subscriptions', () => {
     const secondSocket = makeSocket('socket-2')
     secondSocket.user = { id: 'user-1', fullName: 'Ada from another tab' }
     const presence = new PresenceManager()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     const [, second] = await Promise.all([
       subscriptions.subscribe(firstSocket, 'multi-tab/general'),
@@ -831,7 +917,13 @@ test.group('channel subscriptions', () => {
     router.register(PresenceChannel as any)
     const socket = makeSocket()
     const presence = new PresenceManager()
-    const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), presence)
+
+    const subscriptions = new ChannelSubscriptions({
+      socketService: makeSocketService(),
+      channelRouter: router,
+      logger: makeLogger(),
+      presenceManager: presence,
+    })
 
     await subscriptions.subscribe(socket, 'stable-member/general')
     await subscriptions.leave(socket, 'stable-member/general')
