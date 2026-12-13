@@ -33,8 +33,11 @@ interface PendingRequest {
 
 interface ConnectDeferred extends PromiseWithResolvers<void> {}
 
+/** The part of a browser WebSocket the session uses. */
+type SessionWebSocket = Pick<WebSocket, 'readyState' | 'send' | 'close' | 'addEventListener' | 'removeEventListener'>
+
 interface SocketConnection {
-  socket: WebSocket
+  socket: SessionWebSocket
 }
 
 type ClientSocketLifecycle =
@@ -62,7 +65,7 @@ type WaitingLifecycle = Extract<ClientSocketLifecycle, { kind: 'waiting' }>
 
 interface ClientSocketSessionOptions {
   buildUrl: () => string
-  createWebSocket?: (url: string) => WebSocket
+  createWebSocket?: (url: string) => SessionWebSocket
   autoReconnect?: boolean
   reconnectDelay?: number
   reconnectMaxDelay?: number
@@ -81,7 +84,7 @@ export class ClientSocketSession {
   #pendingRequests = new Map<string, PendingRequest>()
   #requestId = 0
   #buildUrl: () => string
-  #createWebSocket: (url: string) => WebSocket
+  #createWebSocket: (url: string) => SessionWebSocket
   #autoReconnect: boolean
   #reconnectDelay: number
   #reconnectMaxDelay: number
@@ -154,7 +157,7 @@ export class ClientSocketSession {
       return deferred.promise
     }
 
-    let socket: WebSocket
+    let socket: SessionWebSocket
 
     try {
       socket = this.#createWebSocket(this.#buildUrl())
