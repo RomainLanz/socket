@@ -123,25 +123,6 @@ function serializeFrame(frame: ServerProtocolMessage): string {
   return JSON.stringify(frame)
 }
 
-function sendSerializedFrameWithBackpressure(
-  connection: WebSocket,
-  serializedFrame: string,
-  config: OutboundMessageConfig
-): boolean {
-  if (connection.readyState !== WebSocket.OPEN) {
-    return false
-  }
-
-  const payloadSize = Buffer.byteLength(serializedFrame)
-  if (connection.bufferedAmount + payloadSize > config.maxBufferedAmount) {
-    closeAndTerminate(connection, CLOSE_POLICY_VIOLATION, CLOSE_OUTBOUND_BUFFER_LIMIT)
-    return false
-  }
-
-  connection.send(serializedFrame)
-  return true
-}
-
 function parsePositiveInteger(name: string, value: number | undefined, fallback: number): number {
   if (value === undefined) {
     return fallback
@@ -463,27 +444,18 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
       if (config.transport) {
         operation.bus = new SocketBus(config.transport, {
-          channel: (message) => {
-            this.#traceBroadcast(
-              {
-                target: 'channel',
-                channel: message.channel,
-                event: message.event,
-                via: 'bus',
-                except: message.except,
-              },
-              () =>
-                this.#emitToChannelLocally(
-                  message.channel,
-                  message.event,
-                  message.data,
-                  message.except
-                )
+          channel: ({ channel, event, data, except }) => {
+            this.#traceBroadcast({ target: 'channel', channel, event, via: 'bus', except }, () =>
+              this.#broadcastLocally(
+                serializeFrame({ type: 'event', channel, event, data }),
+                channel,
+                except
+              )
             )
           },
-          broadcast: (message) => {
-            this.#traceBroadcast({ target: 'global', event: message.event, via: 'bus' }, () =>
-              this.#broadcastLocally(message.event, message.data)
+          broadcast: ({ event, data }) => {
+            this.#traceBroadcast({ target: 'global', event, via: 'bus' }, () =>
+              this.#broadcastLocally(serializeFrame({ type: 'event', event, data }))
             )
           },
           presenceSockets: (channel) => {
@@ -809,7 +781,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       },
 
       emit: (event, data) => {
-        this.#sendSerializedFrame(connection, serializeFrame({ type: 'event', event, data }))
+        this.#sendFrame(connection, { type: 'event', event, data })
       },
 
       disconnect() {
@@ -866,13 +838,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         }
 
         this.#traceBroadcast(traceMessage, () =>
-          this.#emitToChannelLocally(
-            channel,
-            emission.event,
-            emission.data,
-            emission.except,
-            serializedFrame
-          )
+          this.#broadcastLocally(serializedFrame, channel, emission.except)
         )
         return
       }
@@ -884,7 +850,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         })
         this.#bus?.publishBroadcast(emission.event, emission.data)
         this.#traceBroadcast({ target: 'global', event: emission.event, via: 'local' }, () =>
-          this.#broadcastLocally(emission.event, emission.data, serializedFrame)
+          this.#broadcastLocally(serializedFrame)
         )
       }
     }
@@ -897,30 +863,33 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   }
 
   #sendFrame(connection: WebSocket, frame: ServerProtocolMessage): boolean {
-    const serializedFrame = serializeFrame(frame)
+    let serializedFrame = serializeFrame(frame)
 
-    // A dropped acknowledgement would leave the client waiting for its timeout.
-    if (frame.type === 'ack' && this.#exceedsOutboundPayload(serializedFrame)) {
-      const errorFrame = serializeFrame(Reply.error(frame.id, RESPONSE_TOO_BIG).toFrame())
+    if (this.#exceedsOutboundPayload(serializedFrame)) {
+      if (frame.type !== 'ack') return false
+      // A dropped acknowledgement would leave the client waiting for its timeout.
+      serializedFrame = serializeFrame(Reply.error(frame.id, RESPONSE_TOO_BIG).toFrame())
       // A long request id can make even the error too big; closing is the only answer left.
-      if (this.#exceedsOutboundPayload(errorFrame)) {
+      if (this.#exceedsOutboundPayload(serializedFrame)) {
         closeConnection(connection, CLOSE_MESSAGE_TOO_BIG, CLOSE_OUTBOUND_MESSAGE_TOO_BIG)
         return false
       }
-      return this.#sendSerializedFrame(connection, errorFrame)
     }
 
-    return this.#sendSerializedFrame(connection, serializedFrame)
+    return this.#sendWithBackpressure(connection, serializedFrame)
   }
 
-  #sendSerializedFrame(connection: WebSocket, serializedFrame: string): boolean {
-    if (this.#exceedsOutboundPayload(serializedFrame)) return false
+  #sendWithBackpressure(connection: WebSocket, frame: string | Buffer): boolean {
+    if (connection.readyState !== WebSocket.OPEN) return false
 
-    return sendSerializedFrameWithBackpressure(
-      connection,
-      serializedFrame,
-      this.#outboundMessageConfig
-    )
+    const size = typeof frame === 'string' ? Buffer.byteLength(frame) : frame.length
+    if (connection.bufferedAmount + size > this.#outboundMessageConfig.maxBufferedAmount) {
+      closeAndTerminate(connection, CLOSE_POLICY_VIOLATION, CLOSE_OUTBOUND_BUFFER_LIMIT)
+      return false
+    }
+
+    connection.send(frame, { binary: false })
+    return true
   }
 
   /**
@@ -938,41 +907,20 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     return true
   }
 
-  #emitToChannelLocally(
-    channel: string,
-    event: string,
-    data: unknown,
-    except: string[] = [],
-    serializedFrame = serializeFrame({ type: 'event', channel, event, data })
-  ): number {
-    // Checked once so a large channel logs one warning.
+  #broadcastLocally(serializedFrame: string, channel?: string, except?: string[]): number {
     if (this.#exceedsOutboundPayload(serializedFrame)) return 0
+    const frame = Buffer.from(serializedFrame)
+    const recipients =
+      channel === undefined
+        ? this.#sockets.keys()
+        : (this.#channelSubscriptions?.getSocketIds(channel) ?? [])
     let delivered = 0
 
-    for (const socketId of this.#channelSubscriptions?.getSocketIds(channel) ?? []) {
-      if (except.includes(socketId)) {
-        continue
-      }
+    for (const socketId of recipients) {
+      if (except?.includes(socketId)) continue
 
       const socket = this.#sockets.get(socketId)
-      if (socket && this.#sendSerializedFrame(socket.raw.connection, serializedFrame)) {
-        delivered += 1
-      }
-    }
-
-    return delivered
-  }
-
-  #broadcastLocally(
-    event: string,
-    data: unknown,
-    serializedFrame = serializeFrame({ type: 'event', event, data })
-  ): number {
-    if (this.#exceedsOutboundPayload(serializedFrame)) return 0
-    let delivered = 0
-
-    for (const socket of this.#sockets.values()) {
-      if (this.#sendSerializedFrame(socket.raw.connection, serializedFrame)) {
+      if (socket && this.#sendWithBackpressure(socket.raw.connection, frame)) {
         delivered += 1
       }
     }

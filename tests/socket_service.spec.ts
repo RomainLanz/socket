@@ -3788,7 +3788,9 @@ test.group('socket service', () => {
       }
     })
 
-  test('drops an oversized broadcast without closing its recipients', async ({ assert }) => {
+  test('sends text broadcasts up to the UTF-8 byte limit and drops larger frames', async ({
+    assert,
+  }) => {
     class ChatChannel extends BaseChannel {
       static pattern = 'chat/:roomId'
     }
@@ -3802,21 +3804,34 @@ test.group('socket service', () => {
     const port = await listen(httpServer)
     const first = await connectClient(port)
     const second = await connectClient(port)
-    const received: unknown[] = []
-    listenForEvents(first, 'notice', received)
-    listenForEvents(second, 'notice', received)
+    const received = [first, second].map((client) => {
+      const notices: { binary: boolean; body: string }[] = []
+      client.on('message', (raw, binary) => {
+        const frame = JSON.parse(raw.toString())
+        if (frame.event === 'notice') notices.push({ binary, body: frame.data.body })
+      })
+      return notices
+    })
 
     try {
       await sendAndWaitForAck(first, { type: 'subscribe', channel: 'chat/general' })
       await sendAndWaitForAck(second, { type: 'subscribe', channel: 'chat/general' })
 
-      socket.to('chat/general').emit('notice', { body: 'x'.repeat(1024) })
-      socket.broadcast('notice', { body: 'x'.repeat(1024) })
-      socket.to('chat/general').emit('notice', { body: 'small' })
-      await waitFor(() => received.length === 2)
-      await sleep(20)
+      // Channel and global envelopes take 77 and 52 bytes respectively.
+      const channel = 'é'.repeat(89) + '!'
+      const global = '😀'.repeat(51)
+      socket.to('chat/general').emit('notice', { body: channel + '!' })
+      socket.broadcast('notice', { body: global + '!' })
+      socket.to('chat/general').emit('notice', { body: channel })
+      socket.broadcast('notice', { body: global })
+      await waitFor(() => received.every((notices) => notices.length >= 2))
 
-      assert.deepEqual(received, [{ body: 'small' }, { body: 'small' }])
+      for (const notices of received) {
+        assert.deepEqual(notices, [
+          { binary: false, body: channel },
+          { binary: false, body: global },
+        ])
+      }
       assert.equal(first.readyState, WebSocket.OPEN)
       assert.equal(second.readyState, WebSocket.OPEN)
       assert.lengthOf(logger.warnings, 2)
