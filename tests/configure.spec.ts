@@ -1,38 +1,34 @@
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { cliui } from '@adonisjs/core/ace'
+import { Codemods } from '@adonisjs/core/ace/codemods'
+import { AppFactory } from '@adonisjs/core/factories/app'
 import { test } from '@japa/runner'
 import { configure } from '../index.js'
 
 test.group('configure', () => {
-  test('registers the provider, the assembler hook, and the channels directory', async ({ assert }) => {
-    const calls: unknown[][] = []
+  test('registers the provider, the assembler hook, and the channels directory', async ({ assert, cleanup }) => {
+    const appRoot = await mkdtemp(join(tmpdir(), 'socket-configure-'))
+    cleanup(() => rm(appRoot, { recursive: true, force: true }))
+    await writeFile(
+      join(appRoot, 'adonisrc.ts'),
+      "import { defineConfig } from '@adonisjs/core/app'\n\nexport default defineConfig({})\n",
+    )
+    await writeFile(join(appRoot, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }))
+    await writeFile(join(appRoot, 'tsconfig.json'), '{}')
+    const app = new AppFactory().create(pathToFileURL(`${appRoot}/`))
+    const codemods = new Codemods(app, cliui({ mode: 'raw' }).logger)
 
-    await configure({
-      async createCodemods() {
-        return {
-          async updateRcFile(callback: (rcFile: any) => void) {
-            callback({
-              addProvider(path: string, environments?: string[]) {
-                calls.push(['addProvider', path, environments])
-              },
-              addAssemblerHook(name: string, path: string) {
-                calls.push(['addAssemblerHook', name, path])
-              },
-            })
-          },
-          async addImportAlias(alias: string, target: string) {
-            calls.push(['addImportAlias', alias, target])
-          },
-          async createDirectory(directory: string) {
-            calls.push(['createDirectory', directory])
-          },
-        }
-      },
-    } as unknown as Parameters<typeof configure>[0])
+    await configure({ createCodemods: async () => codemods })
 
-    assert.deepEqual(calls, [
-      ['addProvider', '@rlanz/socket/provider', ['web', 'test']],
-      ['addAssemblerHook', 'init', '@rlanz/socket/assembler_hook'],
-      ['addImportAlias', '#channels/*', './app/channels/*.js'],
-      ['createDirectory', 'app/channels'],
-    ])
+    const rcFile = await readFile(join(appRoot, 'adonisrc.ts'), 'utf8')
+    const packageJsonText = await readFile(join(appRoot, 'package.json'), 'utf8')
+    const channelsDirectory = await stat(join(appRoot, 'app/channels'))
+    assert.include(rcFile, "file: () => import('@rlanz/socket/provider'),\n    environment: ['web', 'test'],")
+    assert.include(rcFile, "init: [() => import('@rlanz/socket/assembler_hook')]")
+    assert.deepEqual(JSON.parse(packageJsonText).imports, { '#channels/*': './app/channels/*.js' })
+    assert.isTrue(channelsDirectory.isDirectory())
   })
 })

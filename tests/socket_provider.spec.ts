@@ -1,17 +1,18 @@
 import 'reflect-metadata'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { inject } from '@adonisjs/core'
-import { AppFactory } from '@adonisjs/core/factories/app'
-import { HttpContextFactory } from '@adonisjs/core/factories/http'
+import { IgnitorFactory } from '@adonisjs/core/factories'
 import { HttpContext } from '@adonisjs/core/http'
 import { test } from '@japa/runner'
 import { WebSocket } from 'ws'
 import SocketProvider from '../providers/socket_provider.js'
 import { BaseChannel } from '../src/base_channel.js'
 import { defineChannelMiddleware } from '../src/define_channel_middleware.js'
+import { makeAuthenticatedSocket } from './helpers/authenticated_socket.js'
 import type { SocketService } from '../src/socket_service.js'
 import type { SocketConfig } from '../src/types.js'
-import type { ContainerBindings } from '@adonisjs/core/types'
+import type { ContainerResolver } from '@adonisjs/core/container'
+import type { ApplicationService, ContainerBindings } from '@adonisjs/core/types'
 
 async function listen(httpServer: HttpServer): Promise<number> {
   await new Promise<void>((resolve) => {
@@ -54,97 +55,60 @@ async function connectClient(port: number): Promise<WebSocket> {
   return client
 }
 
-function makeLogger() {
-  return {
-    child() {
-      return this
-    },
-    info() {},
-    warn() {},
-  } as any
+interface TestAppOptions {
+  config?: SocketConfig
+  /** Loads the exports of the generated channel manifest. Defaults to one without channels. */
+  loadManifest?: () => Promise<unknown>
+  /** Providers to register after the core ones, such as SocketProvider. */
+  providers?: (() => Promise<{ default: new (app: ApplicationService) => unknown }>)[]
+  /** Receives each log line at warn level and above. */
+  writeLog?: (line: string) => void
 }
 
-function makeApp(
-  httpServer: HttpServer,
-  config: SocketConfig,
-  adonisServer = makeServer(httpServer),
-  logger = makeLogger(),
-) {
-  const singletons = new Map<string, { factory: () => unknown; value?: unknown }>()
+/**
+ * Boots an AdonisJS application with its core providers and the socket config,
+ * serving HTTP through httpServer. Tests start SocketProvider themselves, or list
+ * it in `providers`.
+ */
+async function makeApp(httpServer: HttpServer, options: TestAppOptions = {}) {
+  const destination = { write: options.writeLog ?? (() => {}) }
 
-  const container = {
-    singleton(key: string, factory: () => unknown) {
-      singletons.set(key, { factory })
-    },
-
-    make(key: string | (new (...args: any[]) => unknown)) {
-      if (typeof key === 'function') {
-        return new key()
-      }
-
-      if (key === 'logger') {
-        return logger
-      }
-
-      if (key === 'server') {
-        return adonisServer
-      }
-
-      const binding = singletons.get(key)
-
-      if (!binding) {
-        throw new Error(`Missing container binding: ${key}`)
-      }
-
-      binding.value ??= binding.factory()
-
-      return binding.value
-    },
-
-    createResolver() {
-      return {}
-    },
-  }
-
-  return {
-    container,
-    config: {
-      get(key: string, fallback: unknown) {
-        return key === 'socket' ? config : fallback
+  const ignitor = new IgnitorFactory()
+    .withCoreProviders()
+    .withCoreConfig()
+    .merge({
+      rcFileContents: { providers: options.providers ?? [] },
+      config: {
+        socket: options.config ?? {},
+        logger: { default: 'app', loggers: { app: { enabled: true, level: 'warn', destination } } },
       },
-    },
-    terminating() {},
-    makePath(path: string) {
-      return path
-    },
-    async import() {
-      return { socketChannels: [] }
-    },
-  } as any
+    })
+    .create(new URL('../', import.meta.url), {
+      // The provider must import the manifest by the name the Assembler hook generates.
+      importer: async (moduleIdentifier) => {
+        if (moduleIdentifier !== '#generated/socket_channels') {
+          throw new Error(`Unexpected import ${moduleIdentifier}`)
+        }
+
+        return options.loadManifest ? options.loadManifest() : { socketChannels: [] }
+      },
+    })
+
+  const app = ignitor.createApp('web')
+  await app.init()
+  await app.boot()
+  const server = await app.container.make('server')
+  server.setNodeServer(httpServer)
+
+  return app
 }
 
-function makeServer(httpServer: HttpServer) {
-  return {
-    getNodeServer() {
-      return httpServer
-    },
-
-    createRequest(request: unknown) {
-      return request
-    },
-
-    createResponse(_request: unknown, response: unknown) {
-      return response
-    },
-
-    createHttpContext(request: unknown, response: unknown, containerResolver: unknown) {
-      void request
-      void response
-      void containerResolver
-
-      return new HttpContextFactory().create()
-    },
-  }
+/** Registers, boots, and starts the socket provider of an application. */
+async function startSocketProvider(app: ApplicationService) {
+  const provider = new SocketProvider(app)
+  provider.register()
+  await provider.boot()
+  await provider.ready()
 }
 
 test.group('socket provider', () => {
@@ -153,12 +117,11 @@ test.group('socket provider', () => {
       static pattern = 'generated'
     }
 
-    const generatedApp = makeApp(createServer(), {})
-    generatedApp.import = async () => ({ socketChannels: [GeneratedChannel] })
-    const generatedProvider = new SocketProvider(generatedApp)
-    generatedProvider.register()
-    await generatedProvider.boot()
-    const router = await generatedApp.container.make('socket.router')
+    const app = await makeApp(createServer(), { loadManifest: async () => ({ socketChannels: [GeneratedChannel] }) })
+    const provider = new SocketProvider(app)
+    provider.register()
+    await provider.boot()
+    const router = await app.container.make('socket.router')
     assert.equal(router.match('generated')?.channel, GeneratedChannel)
   })
 
@@ -173,35 +136,26 @@ test.group('socket provider', () => {
       }
     }
 
-    const app = makeApp(createServer(), {})
-    const originalMake = app.container.make.bind(app.container)
-    app.container.make = (key: string | (new (...args: any[]) => unknown)) => {
-      if (key === GeneratedChannel) {
-        return new GeneratedChannel(dependency)
-      }
-
-      return originalMake(key)
-    }
-
-    app.import = async () => ({ socketChannels: [GeneratedChannel] })
+    const app = await makeApp(createServer(), { loadManifest: async () => ({ socketChannels: [GeneratedChannel] }) })
+    app.container.bind(GeneratedChannel, () => new GeneratedChannel(dependency))
 
     const provider = new SocketProvider(app)
     provider.register()
     await provider.boot()
 
     const router = await app.container.make('socket.router')
-    const result = await router.authorize({} as any, 'generated')
+    const result = await router.authorize(makeAuthenticatedSocket(), 'generated')
 
-    assert.isTrue(result.success)
-
-    if (result.success) {
-      assert.strictEqual(result.instance.injectedDependency, dependency)
+    if (!result.success || !(result.instance instanceof GeneratedChannel)) {
+      throw new Error('Expected the router to build a GeneratedChannel')
     }
+
+    assert.strictEqual(result.instance.injectedDependency, dependency)
   })
 
   test('injects channel middleware dependencies through the AdonisJS container', async ({ assert }) => {
     class MiddlewareDependency {
-      constructor(readonly resolver: object) {}
+      constructor(readonly resolver: ContainerResolver<ContainerBindings>) {}
     }
 
     const resolvedDependencies: MiddlewareDependency[] = []
@@ -239,14 +193,7 @@ test.group('socket provider', () => {
       static middlewares = [middleware.first(), middleware.second()]
     }
 
-    const app = new AppFactory<ContainerBindings>()
-      .merge({
-        importer: async () => ({ socketChannels: [GeneratedChannel] }),
-      })
-      .create(new URL('../', import.meta.url))
-
-    await app.init()
-    app.container.bindValue('logger', makeLogger())
+    const app = await makeApp(createServer(), { loadManifest: async () => ({ socketChannels: [GeneratedChannel] }) })
     app.container.bind(MiddlewareDependency, (resolver) => {
       return new MiddlewareDependency(resolver)
     })
@@ -256,7 +203,7 @@ test.group('socket provider', () => {
     await provider.boot()
 
     const router = await app.container.make('socket.router')
-    const result = await router.authorize({} as any, 'generated')
+    const result = await router.authorize(makeAuthenticatedSocket(), 'generated')
 
     if (!result.success) {
       throw result.cause
@@ -273,17 +220,17 @@ test.group('socket provider', () => {
       code: 'ERR_MODULE_NOT_FOUND',
     })
 
-    const failingApp = makeApp(createServer(), {})
-    failingApp.import = async () => {
-      throw importFailure
-    }
+    const failingApp = await makeApp(createServer(), {
+      loadManifest: async () => {
+        throw importFailure
+      },
+    })
 
     const failingProvider = new SocketProvider(failingApp)
     failingProvider.register()
     await assert.rejects(() => failingProvider.boot(), 'Failed to load generated socket channels')
 
-    const malformedApp = makeApp(createServer(), {})
-    malformedApp.import = async () => ({})
+    const malformedApp = await makeApp(createServer(), { loadManifest: async () => ({}) })
     const malformedProvider = new SocketProvider(malformedApp)
     malformedProvider.register()
     await assert.rejects(
@@ -294,10 +241,11 @@ test.group('socket provider', () => {
 
   test('releases the HTTP context after connecting without auth or middleware', async ({ assert }) => {
     const httpServer = createServer()
-    const server = makeServer(httpServer)
-    const originalCreate = server.createHttpContext
+    const app = await makeApp(httpServer)
+    const server = await app.container.make('server')
+    const originalCreate = server.createHttpContext.bind(server)
     let createdContexts = 0
-    let createdContext: ReturnType<typeof originalCreate> | undefined
+    let createdContext: HttpContext | undefined
     server.createHttpContext = (...args) => {
       createdContexts += 1
       createdContext = originalCreate(...args)
@@ -305,14 +253,10 @@ test.group('socket provider', () => {
       return createdContext
     }
 
-    const app = makeApp(httpServer, {}, server)
-    const provider = new SocketProvider(app)
-    provider.register()
-    await provider.boot()
-    await provider.ready()
+    await startSocketProvider(app)
     const socket = await app.container.make('socket')
-    let connectedRaw: Record<string, unknown> | undefined
-    socket.on('connect', ({ socket: connectedSocket }: any) => {
+    let connectedRaw: object | undefined
+    socket.on('connect', ({ socket: connectedSocket }) => {
       connectedRaw = connectedSocket.raw
     })
     const port = await listen(httpServer)
@@ -335,8 +279,7 @@ test.group('socket provider', () => {
       static pattern = 'invalid'
     }
 
-    const app = makeApp(createServer(), {})
-    app.import = async () => ({ socketChannels: [NotAChannel] })
+    const app = await makeApp(createServer(), { loadManifest: async () => ({ socketChannels: [NotAChannel] }) })
     const provider = new SocketProvider(app)
     provider.register()
     await assert.rejects(
@@ -347,13 +290,14 @@ test.group('socket provider', () => {
 
   test('runs lazy upgrade middleware before authenticating the socket', async ({ assert }) => {
     const httpServer = createServer()
+    const preparedContexts = new WeakSet<HttpContext>()
     let authenticatedContext: HttpContext | undefined
     const order: string[] = []
 
     class LazyUpgradeMiddleware {
       async handle(ctx: HttpContext, next: () => Promise<void>) {
         order.push('middleware:before')
-        Reflect.set(ctx, 'lazyMiddlewareRan', true)
+        preparedContexts.add(ctx)
         await next()
         order.push('middleware:after')
       }
@@ -366,7 +310,7 @@ test.group('socket provider', () => {
           order.push('authenticate')
           authenticatedContext = httpContext
 
-          if (!Reflect.get(authenticatedContext, 'lazyMiddlewareRan')) {
+          if (!preparedContexts.has(httpContext)) {
             return false
           }
 
@@ -377,30 +321,27 @@ test.group('socket provider', () => {
       },
     }
 
-    const server = makeServer(httpServer)
-    const originalCreate = server.createHttpContext
+    const app = await makeApp(httpServer, { config })
+    const server = await app.container.make('server')
+    const originalCreate = server.createHttpContext.bind(server)
     server.createHttpContext = (...args) => {
       order.push('context')
 
       return originalCreate(...args)
     }
 
-    const app = makeApp(httpServer, config, server)
-
-    const provider = new SocketProvider(app)
-    provider.register()
-    await provider.boot()
-    await provider.ready()
+    await startSocketProvider(app)
 
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
     try {
       assert.deepEqual(order, ['context', 'middleware:before', 'authenticate', 'middleware:after'])
-      assert.isTrue(authenticatedContext && Reflect.get(authenticatedContext, 'lazyMiddlewareRan'))
+      assert.isTrue(authenticatedContext !== undefined && preparedContexts.has(authenticatedContext))
     } finally {
       client.close()
-      await app.container.make('socket').close()
+      const socket = await app.container.make('socket')
+      await socket.close()
       await closeHttpServer(httpServer)
     }
   }).timeout(10_000)
@@ -413,21 +354,20 @@ test.group('socket provider', () => {
       async handle() {}
     }
 
-    const app = makeApp(httpServer, {
-      websocket: {
-        middleware: [async () => ({ default: ShortCircuitMiddleware })],
-        authenticate() {
-          authenticated = true
+    const app = await makeApp(httpServer, {
+      config: {
+        websocket: {
+          middleware: [async () => ({ default: ShortCircuitMiddleware })],
+          authenticate() {
+            authenticated = true
 
-          return { id: 'user-1' }
+            return { id: 'user-1' }
+          },
         },
       },
     })
 
-    const provider = new SocketProvider(app)
-    provider.register()
-    await provider.boot()
-    await provider.ready()
+    await startSocketProvider(app)
     const socket = await app.container.make('socket')
     const port = await listen(httpServer)
     const client = new WebSocket(`ws://127.0.0.1:${port}/socket`)
@@ -460,21 +400,20 @@ test.group('socket provider', () => {
       }
     }
 
-    const app = makeApp(httpServer, {
-      websocket: {
-        middleware: [async () => ({ default: FailingMiddleware })],
-        authenticate() {
-          authenticated = true
+    const app = await makeApp(httpServer, {
+      config: {
+        websocket: {
+          middleware: [async () => ({ default: FailingMiddleware })],
+          authenticate() {
+            authenticated = true
 
-          return { id: 'user-1' }
+            return { id: 'user-1' }
+          },
         },
       },
     })
 
-    const provider = new SocketProvider(app)
-    provider.register()
-    await provider.boot()
-    await provider.ready()
+    await startSocketProvider(app)
     const socket = await app.container.make('socket')
     const port = await listen(httpServer)
     const client = new WebSocket(`ws://127.0.0.1:${port}/socket`)
@@ -498,16 +437,13 @@ test.group('socket provider', () => {
 
   test('rejects context creation failures as internal server errors', async ({ assert }) => {
     const httpServer = createServer()
-    const server = makeServer(httpServer)
+    const app = await makeApp(httpServer)
+    const server = await app.container.make('server')
     server.createHttpContext = () => {
       throw new Error('context failed')
     }
 
-    const app = makeApp(httpServer, {}, server)
-    const provider = new SocketProvider(app)
-    provider.register()
-    await provider.boot()
-    await provider.ready()
+    await startSocketProvider(app)
     const socket = await app.container.make('socket')
     const port = await listen(httpServer)
     const client = new WebSocket(`ws://127.0.0.1:${port}/socket`)
@@ -530,26 +466,19 @@ test.group('socket provider', () => {
 
   test('rejects upgrade failures even when the logger throws', async ({ assert }) => {
     const httpServer = createServer()
-    const server = makeServer(httpServer)
+
+    const app = await makeApp(httpServer, {
+      writeLog() {
+        throw new Error('logger failed')
+      },
+    })
+
+    const server = await app.container.make('server')
     server.createHttpContext = () => {
       throw new Error('context failed')
     }
 
-    const logger = {
-      child() {
-        return this
-      },
-      info() {},
-      warn() {
-        throw new Error('logger failed')
-      },
-    } as any
-
-    const app = makeApp(httpServer, {}, server, logger)
-    const provider = new SocketProvider(app)
-    provider.register()
-    await provider.boot()
-    await provider.ready()
+    await startSocketProvider(app)
     const socket = await app.container.make('socket')
     const port = await listen(httpServer)
     const client = new WebSocket(`ws://127.0.0.1:${port}/socket`)
@@ -588,27 +517,10 @@ test.group('socket provider', () => {
       }
     }
 
-    const app = new AppFactory<ContainerBindings>()
-      .merge({
-        importer: async (moduleIdentifier) => {
-          if (moduleIdentifier === '#generated/socket_channels') {
-            return { socketChannels: [] }
-          }
-
-          throw new Error(`Unexpected import: ${moduleIdentifier}`)
-        },
-      })
-      .create(new URL('../', import.meta.url))
-
-    app.rcContents({
+    const app = await makeApp(httpServer, {
       providers: [async () => ({ default: ShutdownProbeProvider }), async () => ({ default: SocketProvider })],
     })
 
-    await app.init()
-    app.useConfig({ socket: {} })
-    app.container.bindValue('logger', makeLogger())
-    app.container.bindValue('server', makeServer(httpServer) as any)
-    await app.boot()
     app.terminating(() => {
       remainingHookCalled = true
     })
@@ -647,7 +559,8 @@ test.group('socket provider', () => {
 
       finishRequest.resolve()
       const response = await httpRequest
-      assert.equal(await response.text(), 'finished')
+      const body = await response.text()
+      assert.equal(body, 'finished')
 
       const terminatedInTime = await Promise.race([
         termination.then(() => true),
@@ -686,32 +599,13 @@ test.group('socket provider', () => {
       }
     }
 
-    const app = new AppFactory<ContainerBindings>()
-      .merge({
-        importer: async (moduleIdentifier) => {
-          if (moduleIdentifier === '#generated/socket_channels') {
-            return { socketChannels: [] }
-          }
-
-          throw new Error(`Unexpected import: ${moduleIdentifier}`)
-        },
-      })
-      .create(new URL('../', import.meta.url))
-
-    app.rcContents({
+    const app = await makeApp(httpServer, {
       providers: [async () => ({ default: ShutdownProbeProvider }), async () => ({ default: SocketProvider })],
+      writeLog() {
+        throw new Error('Unable to log WebSocket shutdown warning')
+      },
     })
 
-    await app.init()
-    app.useConfig({ socket: {} })
-    const logger = makeLogger()
-    logger.warn = () => {
-      throw new Error('Unable to log WebSocket shutdown warning')
-    }
-
-    app.container.bindValue('logger', logger)
-    app.container.bindValue('server', makeServer(httpServer) as any)
-    await app.boot()
     app.terminating(() => {
       remainingHookCalled = true
     })

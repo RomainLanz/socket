@@ -1,65 +1,36 @@
-import { AppFactory } from '@adonisjs/core/factories/app'
+import { Writable } from 'node:stream'
+import { IgnitorFactory } from '@adonisjs/core/factories'
 import { setApp } from '@adonisjs/core/services/app'
 import { test } from '@japa/runner'
-import { configure } from '../index.js'
-import SocketProvider from '../providers/socket_provider.js'
-import type { ContainerBindings } from '@adonisjs/core/types'
-import type { AppEnvironments } from '@adonisjs/core/types/app'
-
-async function configuredProviderEnvironments(): Promise<AppEnvironments[]> {
-  let environments: AppEnvironments[] = []
-
-  await configure({
-    async createCodemods() {
-      return {
-        async updateRcFile(callback: (rcFile: any) => void) {
-          callback({
-            addProvider(_path: string, providerEnvironments: AppEnvironments[]) {
-              environments = providerEnvironments
-            },
-            addAssemblerHook() {},
-          })
-        },
-        async addImportAlias() {},
-        async createDirectory() {},
-      }
-    },
-  } as unknown as Parameters<typeof configure>[0])
-
-  return environments
-}
 
 test.group('services/main', () => {
   test('resolves the socket service when the app runs tests', async ({ assert, cleanup }) => {
     const warnings: string[] = []
 
-    const logger = {
-      child() {
-        return this
+    const destination = new Writable({
+      write(line: Buffer, _encoding, callback) {
+        warnings.push(line.toString())
+        callback()
       },
-      info() {},
-      warn(message: string) {
-        warnings.push(message)
-      },
-    }
-
-    const app = new AppFactory<ContainerBindings>()
-      .merge({ environment: 'test', importer: async () => ({ socketChannels: [] }) })
-      .create(new URL('../', import.meta.url))
-
-    app.rcContents({
-      providers: [
-        {
-          file: async () => ({ default: SocketProvider }),
-          environment: await configuredProviderEnvironments(),
-        },
-      ],
     })
 
+    const ignitor = new IgnitorFactory()
+      .withCoreProviders()
+      .withCoreConfig()
+      .merge({
+        // The environments configure() registers the provider for.
+        rcFileContents: {
+          providers: [{ file: () => import('../providers/socket_provider.js'), environment: ['web', 'test'] }],
+        },
+        config: {
+          socket: {},
+          logger: { default: 'app', loggers: { app: { enabled: true, level: 'warn', destination } } },
+        },
+      })
+      .create(new URL('../', import.meta.url), { importer: async () => ({ socketChannels: [] }) })
+
+    const app = ignitor.createApp('test')
     await app.init()
-    app.useConfig({ socket: {} })
-    app.container.bindValue('logger', logger as any)
-    app.container.bindValue('server', { getNodeServer: () => undefined } as any)
     await app.boot()
     await app.start(async () => {})
     cleanup(() => app.terminate())
@@ -74,6 +45,7 @@ test.group('services/main', () => {
 
     fake.assertEmittedTo('chat/general', 'chat:message', { data: { text: 'Hello' } })
     fake.assertNotBroadcasted('maintenance')
-    assert.deepEqual(warnings, ['HTTP server not available; socket server was not started'])
+    assert.lengthOf(warnings, 1)
+    assert.include(warnings[0], 'HTTP server not available; socket server was not started')
   })
 })
