@@ -2,7 +2,7 @@ import { BaseChannel } from '../../index.js'
 import { onMessage } from '../../src/decorators.js'
 import type { AuthenticatedSocket } from '../../src/types.js'
 
-type ServerEvents = {
+interface ServerEvents {
   'chat:message': { id: string; body: string }
 }
 

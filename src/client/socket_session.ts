@@ -8,11 +8,15 @@ const ABNORMAL_CLOSURE_CODE = 1006
 /** React Native has no global CloseEvent, so fall back to an object with the same fields. */
 function abnormalClosureEvent(): CloseEvent {
   const init = { code: ABNORMAL_CLOSURE_CODE, reason: '', wasClean: false }
-  if (typeof CloseEvent === 'function') return new CloseEvent('close', init)
+
+  if (typeof CloseEvent === 'function') {
+    return new CloseEvent('close', init)
+  }
   return { type: 'close', ...init } as CloseEvent
 }
 
 type Callable = (...args: never[]) => unknown
+
 type IncomingMessage = Extract<ServerProtocolMessage, { type: 'ack' | 'event' }>
 
 interface PendingRequest {
@@ -47,6 +51,7 @@ type ClientSocketLifecycle =
   | { kind: 'failed'; connection: SocketConnection; reconnectAttempt: number }
 
 type DisconnectedLifecycle = Extract<ClientSocketLifecycle, { kind: 'disconnected' }>
+
 type WaitingLifecycle = Extract<ClientSocketLifecycle, { kind: 'waiting' }>
 
 interface ClientSocketSessionOptions {
@@ -106,18 +111,27 @@ export class ClientSocketSession {
   }
 
   connect(): Promise<void> {
-    if (this.#lifecycle.kind === 'connected') return Promise.resolve()
+    if (this.#lifecycle.kind === 'connected') {
+      return Promise.resolve()
+    }
     if (this.#lifecycle.kind === 'opening' || this.#lifecycle.kind === 'connecting') {
       return this.#lifecycle.deferred.promise
     }
-    if (this.#lifecycle.kind === 'opened') return this.#lifecycle.deferred.promise
+
+    if (this.#lifecycle.kind === 'opened') {
+      return this.#lifecycle.deferred.promise
+    }
 
     const reconnectAttempt = this.#reconnectAttempt
     const failedSocket = this.#lifecycle.kind === 'failed' ? this.#lifecycle.connection.socket : null
-    if (this.#lifecycle.kind === 'waiting') clearTimeout(this.#lifecycle.timer)
+
+    if (this.#lifecycle.kind === 'waiting') {
+      clearTimeout(this.#lifecycle.timer)
+    }
 
     const connection = this.#startConnection(reconnectAttempt)
     failedSocket?.close()
+
     return connection
   }
 
@@ -125,26 +139,35 @@ export class ClientSocketSession {
     const deferred = Promise.withResolvers<void>()
     const opening: ClientSocketLifecycle = { kind: 'opening', deferred, reconnectAttempt }
     this.#setLifecycle(opening)
-    if (this.#lifecycle !== opening) return deferred.promise
+
+    if (this.#lifecycle !== opening) {
+      return deferred.promise
+    }
 
     let socket: WebSocket
+
     try {
       socket = this.#createWebSocket(this.#buildUrl())
     } catch (error) {
       const disconnected: DisconnectedLifecycle = { kind: 'disconnected', reconnectAttempt }
       this.#setLifecycle(disconnected)
       deferred.reject(error)
-      if (automatic) this.#retryAfterAbnormalClosure(disconnected)
+
+      if (automatic) {
+        this.#retryAfterAbnormalClosure(disconnected)
+      }
       return deferred.promise
     }
 
     const connection = { socket }
+
     const connecting: ClientSocketLifecycle = {
       kind: 'connecting',
       connection,
       deferred,
       reconnectAttempt,
     }
+
     this.#lifecycle = connecting
 
     const cleanup = () => {
@@ -153,32 +176,47 @@ export class ClientSocketSession {
     }
 
     const handleOpen = () => {
-      if (this.#lifecycle !== connecting) return
+      if (this.#lifecycle !== connecting) {
+        return
+      }
 
       cleanup()
+
       const opened: ClientSocketLifecycle = {
         kind: 'opened',
         connection,
         deferred,
         reconnectAttempt,
       }
+
       this.#setLifecycle(opened)
-      if (!this.#isCurrent(opened)) return
+
+      if (!this.#isCurrent(opened)) {
+        return
+      }
 
       this.#lifecycle = { kind: 'connected', connection }
       this.#emitLocal('connect')
-      if (this.#onConnected) this.#callHandler(this.#onConnected)
+
+      if (this.#onConnected) {
+        this.#callHandler(this.#onConnected)
+      }
       deferred.resolve()
     }
 
     const handleError = () => {
-      if (this.#lifecycle !== connecting) return
+      if (this.#lifecycle !== connecting) {
+        return
+      }
 
       cleanup()
       deferred.reject(new Error('WebSocket connection failed'))
       const failed: ClientSocketLifecycle = { kind: 'failed', connection, reconnectAttempt }
       this.#setLifecycle(failed)
-      if (!automatic || !this.#isCurrent(failed)) return
+
+      if (!automatic || !this.#isCurrent(failed)) {
+        return
+      }
 
       // Some environments never follow the error with a close event: end the attempt now.
       const disconnected: DisconnectedLifecycle = { kind: 'disconnected', reconnectAttempt }
@@ -190,11 +228,16 @@ export class ClientSocketSession {
     socket.addEventListener('open', handleOpen)
     socket.addEventListener('error', handleError)
     socket.addEventListener('message', (event) => {
-      if (this.#owns(connection)) this.#handleIncoming(event.data)
+      if (this.#owns(connection)) {
+        this.#handleIncoming(event.data)
+      }
     })
     socket.addEventListener('close', (event) => {
       cleanup()
-      if (this.#owns(connection)) this.#handleClose(event)
+
+      if (this.#owns(connection)) {
+        this.#handleClose(event)
+      }
     })
 
     return deferred.promise
@@ -203,16 +246,23 @@ export class ClientSocketSession {
   disconnect(): void {
     const lifecycle = this.#lifecycle
     const shouldEmitDisconnect = this.state !== 'disconnected'
-    if (lifecycle.kind === 'waiting') clearTimeout(lifecycle.timer)
+
+    if (lifecycle.kind === 'waiting') {
+      clearTimeout(lifecycle.timer)
+    }
     if (lifecycle.kind === 'opening' || lifecycle.kind === 'connecting' || lifecycle.kind === 'opened') {
       lifecycle.deferred.reject(new Error('Socket disconnected'))
     }
 
     this.#setLifecycle({ kind: 'disconnected', reconnectAttempt: 0 })
+
     if (shouldEmitDisconnect) {
       this.#emitLocal('disconnect')
     }
-    if ('connection' in lifecycle) lifecycle.connection.socket.close()
+
+    if ('connection' in lifecycle) {
+      lifecycle.connection.socket.close()
+    }
     this.#rejectPending(new Error('Socket disconnected'))
   }
 
@@ -242,6 +292,7 @@ export class ClientSocketSession {
 
   send(message: Record<string, unknown>): void {
     const socket = this.#connection?.socket
+
     if (socket?.readyState !== WebSocket.OPEN) {
       return
     }
@@ -261,18 +312,22 @@ export class ClientSocketSession {
     reject: (error: Error) => void,
   ): void {
     const socket = this.#connection?.socket
+
     if (socket?.readyState !== WebSocket.OPEN) {
       reject(new Error('Socket is not connected'))
+
       return
     }
 
     const id = String(++this.#requestId)
+
     const timer = setTimeout(() => {
       this.#pendingRequests.delete(id)
       reject(new Error('Socket request timed out'))
     }, timeout)
 
     this.#pendingRequests.set(id, { resolve: resolve as PendingRequest['resolve'], reject, timer })
+
     try {
       socket.send(JSON.stringify({ ...message, id }))
     } catch (error) {
@@ -284,12 +339,14 @@ export class ClientSocketSession {
 
   #handleIncoming(raw: unknown): void {
     const message = this.#parseMessage(raw)
+
     if (!message) {
       return
     }
 
     if (message.type === 'ack') {
       this.#resolveAck(message)
+
       return
     }
 
@@ -297,6 +354,7 @@ export class ClientSocketSession {
       if (message.channel) {
         if (message.event === 'presence:update') {
           this.#emitLocal(`channel:${message.channel}:presence:update`, message.data)
+
           return
         }
 
@@ -304,6 +362,7 @@ export class ClientSocketSession {
           event: message.event,
           data: message.data,
         })
+
         return
       }
 
@@ -349,6 +408,7 @@ export class ClientSocketSession {
     }
 
     const pending = this.#pendingRequests.get(message.id)
+
     if (!pending) {
       return
     }
@@ -367,15 +427,18 @@ export class ClientSocketSession {
     const lifecycle = this.#lifecycle
     const reconnectAttempt = 'reconnectAttempt' in lifecycle ? lifecycle.reconnectAttempt : 0
     const shouldEmitDisconnect = this.state !== 'disconnected'
+
     if (lifecycle.kind === 'connecting') {
       lifecycle.deferred.reject(new Error('WebSocket connection failed'))
     }
 
     const disconnected: DisconnectedLifecycle = { kind: 'disconnected', reconnectAttempt }
     this.#setLifecycle(disconnected)
+
     if (shouldEmitDisconnect) {
       this.#emitLocal('disconnect')
     }
+
     this.#rejectPending(new Error('Socket disconnected'))
 
     if (this.#shouldReconnect(event) && this.#lifecycle === disconnected) {
@@ -384,20 +447,26 @@ export class ClientSocketSession {
   }
 
   #scheduleReconnect(disconnected: DisconnectedLifecycle): void {
-    if (!this.#autoReconnect || this.#lifecycle !== disconnected) return
+    if (!this.#autoReconnect || this.#lifecycle !== disconnected) {
+      return
+    }
 
     const backoff = Math.min(this.#reconnectDelay * 2 ** disconnected.reconnectAttempt, this.#reconnectMaxDelay)
     const delay = backoff * (0.5 + this.#random() * 0.5)
+
     const waiting: WaitingLifecycle = {
       kind: 'waiting',
       reconnectAttempt: disconnected.reconnectAttempt + 1,
       timer: setTimeout(() => {
-        if (this.#lifecycle !== waiting) return
+        if (this.#lifecycle !== waiting) {
+          return
+        }
 
         // Failures decide on retries where they happen; the rejection only reaches connect() callers.
         this.#startConnection(waiting.reconnectAttempt, true).catch(() => {})
       }, delay),
     }
+
     this.#setLifecycle(waiting)
   }
 
@@ -409,11 +478,13 @@ export class ClientSocketSession {
 
   get #connection(): SocketConnection | undefined {
     const lifecycle = this.#lifecycle
+
     return 'connection' in lifecycle ? lifecycle.connection : undefined
   }
 
   get #reconnectAttempt(): number {
     const lifecycle = this.#lifecycle
+
     return 'reconnectAttempt' in lifecycle ? lifecycle.reconnectAttempt : 0
   }
 

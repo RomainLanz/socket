@@ -32,6 +32,7 @@ async function configuredProviderEnvironments(): Promise<AppEnvironments[]> {
 test.group('services/main', () => {
   test('resolves the socket service when the app runs tests', async ({ assert, cleanup }) => {
     const warnings: string[] = []
+
     const logger = {
       child() {
         return this
@@ -45,6 +46,7 @@ test.group('services/main', () => {
     const app = new AppFactory<ContainerBindings>()
       .merge({ environment: 'test', importer: async () => ({ socketChannels: [] }) })
       .create(new URL('../', import.meta.url))
+
     app.rcContents({
       providers: [
         {

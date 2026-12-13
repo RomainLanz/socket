@@ -25,6 +25,7 @@ async function listen(httpServer: HttpServer): Promise<number> {
   })
 
   const address = httpServer.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Unable to resolve test server port')
   }
@@ -33,7 +34,9 @@ async function listen(httpServer: HttpServer): Promise<number> {
 }
 
 async function closeHttpServer(httpServer: HttpServer): Promise<void> {
-  if (!httpServer.listening) return
+  if (!httpServer.listening) {
+    return
+  }
 
   await new Promise<void>((resolve, reject) => {
     httpServer.close((error) => {
@@ -50,7 +53,9 @@ async function waitFor(assertion: () => boolean, timeout = 5000): Promise<void> 
   const startedAt = Date.now()
 
   while (Date.now() - startedAt < timeout) {
-    if (assertion()) return
+    if (assertion()) {
+      return
+    }
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
 
@@ -61,6 +66,7 @@ async function waitFor(assertion: () => boolean, timeout = 5000): Promise<void> 
 async function collectGarbage(): Promise<void> {
   setFlagsFromString('--expose_gc')
   const gc = runInNewContext('gc') as () => void
+
   for (let i = 0; i < 5; i++) {
     gc()
     await new Promise<void>((resolve) => setImmediate(resolve))
@@ -122,6 +128,7 @@ async function upgradeRawWebSocket(port: number, path = '/socket', headers: stri
 
   const response = await new Promise<string>((resolve, reject) => {
     let response = ''
+
     const timeout = setTimeout(() => {
       client.off('data', onData)
       reject(new Error('Timed out waiting for raw WebSocket handshake'))
@@ -129,6 +136,7 @@ async function upgradeRawWebSocket(port: number, path = '/socket', headers: stri
 
     function onData(chunk: Buffer) {
       response += chunk.toString('latin1')
+
       if (!response.includes('\r\n\r\n')) {
         return
       }
@@ -179,6 +187,7 @@ async function assertUpgradeRejectedByAuthentication(
 function listenForEvents(client: WebSocket, event: string, received: unknown[]): void {
   client.on('message', (raw) => {
     const frame = JSON.parse(raw.toString())
+
     if (frame.type === 'event' && frame.event === event) {
       received.push(frame.data)
     }
@@ -270,6 +279,7 @@ function collectBroadcastTraces(): {
   unsubscribe(): void
 } {
   const messages: SocketBroadcastMessage[] = []
+
   const handler = {
     start() {},
     end(message: SocketBroadcastMessage) {
@@ -306,6 +316,7 @@ function makeTransportConfig(channel = `socket:test:${randomUUID()}`): SocketTra
     channel,
   }
 }
+
 /**
  * Transport double that fails its disconnect, like ioredis, when a
  * publication is written while the connection quits.
@@ -322,7 +333,9 @@ function makeQuittingTransport() {
       },
       onReconnect() {},
       async publish() {
-        if (!disconnecting) return
+        if (!disconnecting) {
+          return
+        }
         state.publishesDuringDisconnect += 1
         failDisconnect?.(new Error('Connection is closed.'))
         throw new Error('write EPIPE')
@@ -338,6 +351,7 @@ function makeQuittingTransport() {
         })
       },
     }
+
     return transport
   }
 
@@ -353,8 +367,13 @@ test.group('socket service', () => {
 
     socket.on('connect', ({ socket: client }) => {
       connection += 1
-      if (connection === 1) client.disconnect()
-      if (connection === 2) disconnected.resolve()
+
+      if (connection === 1) {
+        client.disconnect()
+      }
+      if (connection === 2) {
+        disconnected.resolve()
+      }
     })
 
     await socket.boot(httpServer, {}, new ChannelRouter(), makeLogger())
@@ -400,6 +419,7 @@ test.group('socket service', () => {
   test('close wins a race with an in-progress boot', async ({ assert }) => {
     const startEntered = Promise.withResolvers<void>()
     const releaseStart = Promise.withResolvers<void>()
+
     const driver = () => {
       const transport = {
         setId() {
@@ -414,8 +434,10 @@ test.group('socket service', () => {
         async unsubscribe() {},
         async disconnect() {},
       }
+
       return transport
     }
+
     const httpServer = createServer()
     const socket = new SocketService()
     const boot = socket.boot(httpServer, { transport: { driver: driver as any } }, new ChannelRouter(), makeLogger())
@@ -432,6 +454,7 @@ test.group('socket service', () => {
 
   test('forces cleanup when boot does not finish before the shutdown deadline', async ({ assert }) => {
     const startEntered = Promise.withResolvers<void>()
+
     const driver = () => {
       const transport = {
         setId() {
@@ -446,8 +469,10 @@ test.group('socket service', () => {
         async unsubscribe() {},
         async disconnect() {},
       }
+
       return transport
     }
+
     const httpServer = createServer()
     const socket = new SocketService()
     void socket
@@ -477,6 +502,7 @@ test.group('socket service', () => {
     const releaseStart = Promise.withResolvers<void>()
     let transportActive = false
     let disconnectCalls = 0
+
     const driver = () => {
       const transport = {
         setId() {
@@ -495,10 +521,13 @@ test.group('socket service', () => {
           disconnectCalls += 1
         },
       }
+
       return transport
     }
+
     const httpServer = createServer()
     const socket = new SocketService()
+
     const staleBoot = socket
       .boot(
         httpServer,
@@ -510,6 +539,7 @@ test.group('socket service', () => {
         makeLogger(),
       )
       .catch(() => {})
+
     await startEntered.promise
 
     await socket.close()
@@ -569,8 +599,10 @@ test.group('socket service', () => {
           throw new Error('Transport close failed')
         },
       }
+
       return transport
     }
+
     const httpServer = createServer()
     const socket = new SocketService()
     await socket.boot(httpServer, { transport: { driver: driver as any } }, new ChannelRouter(), makeLogger())
@@ -642,12 +674,15 @@ test.group('socket service', () => {
   test('rejects an upgrade whose authentication finishes during shutdown', async ({ assert }) => {
     let releaseAuthentication!: () => void
     let markAuthenticationStarted!: () => void
+
     const authenticationStarted = new Promise<void>((resolve) => {
       markAuthenticationStarted = resolve
     })
+
     const authenticationBlocked = new Promise<void>((resolve) => {
       releaseAuthentication = resolve
     })
+
     const httpServer = createServer()
     const socket = new SocketService()
 
@@ -658,6 +693,7 @@ test.group('socket service', () => {
           async authenticate() {
             markAuthenticationStarted()
             await authenticationBlocked
+
             return { id: 'user-1' }
           },
         },
@@ -667,6 +703,7 @@ test.group('socket service', () => {
     )
     const port = await listen(httpServer)
     const client = new WebSocket(`ws://127.0.0.1:${port}/socket`)
+
     const statusCode = new Promise<number | undefined>((resolve, reject) => {
       client.once('unexpected-response', (_request, response) => {
         response.resume()
@@ -746,9 +783,11 @@ test.group('socket service', () => {
   test('waits for in-flight subscriptions before finalizing sockets', async ({ assert }) => {
     let releaseJoin!: () => void
     let markJoinStarted!: () => void
+
     const joinStarted = new Promise<void>((resolve) => {
       markJoinStarted = resolve
     })
+
     const joinBlocked = new Promise<void>((resolve) => {
       releaseJoin = resolve
     })
@@ -791,9 +830,11 @@ test.group('socket service', () => {
       await joinStarted
 
       let closed = false
+
       const closing = socket.close().then(() => {
         closed = true
       })
+
       await sleep(20)
       assert.isFalse(closed)
 
@@ -941,6 +982,7 @@ test.group('socket service', () => {
         await sleep(5)
         client.terminate()
       }
+
       await waitFor(() => disconnects === 10)
       await collectGarbage()
 
@@ -1068,6 +1110,7 @@ test.group('socket service', () => {
     const updates: string[][] = []
     observer.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+
       if (frame.type === 'event' && frame.event === 'presence:update') {
         updates.push(frame.data.users.map((user: { id: string }) => user.id))
       }
@@ -1317,6 +1360,7 @@ test.group('socket service', () => {
     const updates: string[][] = []
     observer.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+
       if (frame.type === 'event' && frame.event === 'presence:update') {
         updates.push(frame.data.users.map((user: { id: string }) => user.id))
       }
@@ -1459,7 +1503,9 @@ test.group('socket service', () => {
         }
 
         async onJoin() {
-          if (++joins !== heldJoin) return
+          if (++joins !== heldJoin) {
+            return
+          }
           joinStarted.resolve()
           await releaseJoin.promise
         }
@@ -1543,7 +1589,9 @@ test.group('socket service', () => {
       }
 
       async onJoin(socket: { id: string }) {
-        if (socket.id === connectedIds[0] || !blockJoin) return
+        if (socket.id === connectedIds[0] || !blockJoin) {
+          return
+        }
         blockJoin = false
         joinStarted.resolve()
         await releaseJoin.promise
@@ -1565,6 +1613,7 @@ test.group('socket service', () => {
     const memberEvents: string[] = []
     observer.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+
       if (frame.type === 'event' && frame.event.startsWith('member:')) {
         memberEvents.push(`${frame.event}:${frame.data.id}`)
       }
@@ -1612,7 +1661,9 @@ test.group('socket service', () => {
       }
 
       async onMemberJoin(_socket: unknown, member: { id: string }) {
-        if (member.id !== 'm2') return
+        if (member.id !== 'm2') {
+          return
+        }
         memberJoinStarted.resolve()
         await releaseMemberJoin.promise
       }
@@ -1638,6 +1689,7 @@ test.group('socket service', () => {
     let view: string[] = []
     observer.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+
       if (frame.event === 'presence:update') {
         view = frame.data.users.map((user: { id: string }) => user.id)
       }
@@ -1691,7 +1743,10 @@ test.group('socket service', () => {
 
       async onMemberJoin(_socket: unknown, member: { id: string }) {
         hooks.push(`joined:${member.id}`)
-        if (member.id !== 'm2' || !blockMemberJoin) return
+
+        if (member.id !== 'm2' || !blockMemberJoin) {
+          return
+        }
         blockMemberJoin = false
         memberJoinStarted.resolve()
         await releaseMemberJoin.promise
@@ -1718,6 +1773,7 @@ test.group('socket service', () => {
     let view: string[] = []
     observer.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+
       if (frame.event === 'presence:update') {
         view = frame.data.users.map((user: { id: string }) => user.id)
       }
@@ -1768,7 +1824,9 @@ test.group('socket service', () => {
       }
 
       async onJoin() {
-        if (!blockJoin) return
+        if (!blockJoin) {
+          return
+        }
         blockJoin = false
         joinStarted.resolve()
         await releaseJoin.promise
@@ -1794,6 +1852,7 @@ test.group('socket service', () => {
     const updates: string[][] = []
     observer.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+
       if (frame.type === 'event' && frame.event === 'presence:update') {
         updates.push(frame.data.users.map((user: { id: string }) => user.id))
       }
@@ -1802,10 +1861,12 @@ test.group('socket service', () => {
     try {
       joiner.send(JSON.stringify({ type: 'subscribe', channel: 'presence/a' }))
       await joinStarted.promise
+
       const joined = (await sendAndWaitForAck(observer, {
         type: 'subscribe',
         channel: 'presence/a',
       })) as { data: { presenceData: { users: { id: string }[] } } }
+
       assert.includeMembers(
         joined.data.presenceData.users.map((user) => user.id),
         [joinerId],
@@ -1884,6 +1945,7 @@ test.group('socket service', () => {
   })
   test('resolves close when the transport does not disconnect before the shutdown deadline', async ({ assert }) => {
     const disconnectStarted = Promise.withResolvers<void>()
+
     const driver = () => {
       const transport = {
         setId() {
@@ -1898,8 +1960,10 @@ test.group('socket service', () => {
           await new Promise(() => {})
         },
       }
+
       return transport
     }
+
     const httpServer = createServer()
     const socket = new SocketService()
     await socket.boot(
@@ -1997,6 +2061,7 @@ test.group('socket service', () => {
     )
     httpServer.on('upgrade', (request, rawSocket) => {
       const url = new URL(request.url ?? '/', 'ws://localhost')
+
       if (url.pathname !== '/other') {
         return
       }
@@ -2039,6 +2104,7 @@ test.group('socket service', () => {
       makeLogger(),
     )
     const port = await listen(httpServer)
+
     const client = new WebSocket(`ws://127.0.0.1:${port}/socket`, {
       headers: { 'x-request-id': 'req-1' },
     })
@@ -2059,11 +2125,13 @@ test.group('socket service', () => {
 
       connectedSocket.user = undefined
       let error: unknown
+
       try {
         connectedSocket.getUserOrFail()
       } catch (cause) {
         error = cause
       }
+
       assert.instanceOf(error, SocketResponseError)
       assert.equal((error as Error).message, 'Unauthorized')
     } finally {
@@ -2084,6 +2152,7 @@ test.group('socket service', () => {
         websocket: {
           authenticate() {
             authenticationCalls += 1
+
             return { id: 'user-1' }
           },
         },
@@ -2110,6 +2179,7 @@ test.group('socket service', () => {
     const socket = new SocketService()
     await socket.boot(httpServer, {}, new ChannelRouter(), makeLogger())
     const port = await listen(httpServer)
+
     const { client, response } = await upgradeRawWebSocket(port, '/socket', [
       `Origin: https://127.0.0.1:${port}`,
       'X-Forwarded-Proto: https',
@@ -2142,6 +2212,7 @@ test.group('socket service', () => {
       for (const { client } of [sameOrigin, configuredOrigin, withoutOrigin]) {
         client.destroy()
       }
+
       await socket.close()
       await closeHttpServer(httpServer)
     }
@@ -2206,10 +2277,12 @@ test.group('socket service', () => {
           origin(origin, httpContext) {
             receivedOrigin = origin
             receivedContext = httpContext
+
             return origin === 'https://app.example'
           },
           authenticate() {
             authenticationCalls += 1
+
             return { id: 'user-1' }
           },
         },
@@ -2809,10 +2882,12 @@ test.group('socket service', () => {
         type: 'subscribe',
         channel: 'chat/general',
       })
+
       const firstAck = await sendAndWaitForAck(client, {
         type: 'unsubscribe',
         channel: 'chat/general',
       })
+
       const duplicateAck = await sendAndWaitForAck(client, {
         type: 'unsubscribe',
         channel: 'chat/general',
@@ -3148,6 +3223,7 @@ test.group('socket service', () => {
         type: 'subscribe',
         channel: 'chat/general',
       })
+
       const secondSubscribeAck = await sendAndWaitForAck(secondClient, {
         type: 'subscribe',
         channel: 'chat/general',
@@ -3417,12 +3493,14 @@ test.group('socket service', () => {
 
     try {
       await sendAndWaitForAck(client, { type: 'subscribe', channel: 'chat/general' })
+
       const oversized = await sendAndWaitForAck(client, {
         type: 'message',
         channel: 'chat/general',
         event: 'reply',
         data: 1024,
       })
+
       const small = await sendAndWaitForAck(client, {
         type: 'message',
         channel: 'chat/general',
@@ -3494,7 +3572,10 @@ test.group('socket service', () => {
     const client = await connectClient(await listen(httpServer))
     client.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
-      if (frame.type === 'event' && frame.event === 'ping') events.push(frame)
+
+      if (frame.type === 'event' && frame.event === 'ping') {
+        events.push(frame)
+      }
     })
 
     try {
@@ -3547,8 +3628,10 @@ test.group('socket service', () => {
     try {
       const ack = sendAndWaitForAck(client, { type: 'subscribe', channel: 'presence/a' }).then((frame) => {
         events.push('ack')
+
         return frame
       })
+
       await leaveStarted.promise
       // The subscription is already rolled back while its onLeave runs.
       assert.equal(socket.health().channels, 0)
@@ -3583,7 +3666,9 @@ test.group('socket service', () => {
         static options = { presence: kind === 'presence' }
         static middlewares = [
           async (ctx: { setPresenceData(data: unknown): void }, next: () => Promise<void>) => {
-            if (kind === 'channel') ctx.setPresenceData(payload())
+            if (kind === 'channel') {
+              ctx.setPresenceData(payload())
+            }
             await next()
           },
         ]
@@ -3600,10 +3685,12 @@ test.group('socket service', () => {
 
         async onLeave(socket: { id: string }) {
           events.push('leave:start')
+
           if (events.filter((event) => event === 'leave:start').length === 1) {
             leaveStarted.resolve()
             await releaseLeave.promise
           }
+
           joinedSockets.delete(socket.id)
           events.push('leave:done')
         }
@@ -3651,12 +3738,17 @@ test.group('socket service', () => {
     const port = await listen(httpServer)
     const first = await connectClient(port)
     const second = await connectClient(port)
+
     const received = [first, second].map((client) => {
       const notices: { binary: boolean; body: string }[] = []
       client.on('message', (raw, binary) => {
         const frame = JSON.parse(raw.toString())
-        if (frame.event === 'notice') notices.push({ binary, body: frame.data.body })
+
+        if (frame.event === 'notice') {
+          notices.push({ binary, body: frame.data.body })
+        }
       })
+
       return notices
     })
 
@@ -3679,6 +3771,7 @@ test.group('socket service', () => {
           { binary: false, body: global },
         ])
       }
+
       assert.equal(first.readyState, WebSocket.OPEN)
       assert.equal(second.readyState, WebSocket.OPEN)
       assert.lengthOf(logger.warnings, 2)
@@ -3695,6 +3788,7 @@ test.group('socket service', () => {
     let publishCalls = 0
     driver.publish = (async (...args: Parameters<typeof publish>) => {
       publishCalls += 1
+
       return publish(...args)
     }) as typeof driver.publish
 
@@ -3736,7 +3830,9 @@ test.group('socket service', () => {
       }
 
       async onJoin() {
-        if (!blockJoin) return
+        if (!blockJoin) {
+          return
+        }
         joinStarted.resolve()
         await releaseJoin.promise
       }
@@ -3763,6 +3859,7 @@ test.group('socket service', () => {
     const updates: string[][] = []
     observer.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+
       if (frame.type === 'event' && frame.event === 'presence:update') {
         updates.push(frame.data.users.map((user: { id: string }) => user.id))
       }
@@ -3813,7 +3910,9 @@ test.group('socket service', () => {
       }
 
       async onJoin() {
-        if (!blockJoin) return
+        if (!blockJoin) {
+          return
+        }
         joinStarted.resolve()
         await releaseJoin.promise
       }
@@ -3850,6 +3949,7 @@ test.group('socket service', () => {
     const updates: string[][] = []
     observer.on('message', (raw) => {
       const frame = JSON.parse(raw.toString())
+
       if (frame.type === 'event' && frame.event === 'presence:update') {
         updates.push(frame.data.users.map((user: { id: string }) => user.id))
       }
@@ -3904,7 +4004,9 @@ test.group('socket service', () => {
     let releaseImmediately = false
     const presence = new PresenceManager()
     presence.setSocketFetcher((channel) => {
-      if (releaseImmediately) return Promise.resolve(presence.getLocalSockets(channel))
+      if (releaseImmediately) {
+        return Promise.resolve(presence.getLocalSockets(channel))
+      }
 
       return new Promise((resolve) => {
         pendingSnapshots.push(() => resolve(presence.getLocalSockets(channel)))
@@ -3920,12 +4022,14 @@ test.group('socket service', () => {
     await socket.boot(httpServer, {}, router, makeLogger())
     const port = await listen(httpServer)
     const clients = await Promise.all(Array.from({ length: 5 }, () => connectClient(port)))
+
     const subscriptions = clients.map((client) =>
       sendAndWaitForAck(client, { type: 'subscribe', channel: 'presence/general' }),
     )
 
     try {
       await firstSnapshot.promise
+
       for (let turn = 0; turn < 10; turn++) {
         await new Promise<void>((resolve) => setImmediate(resolve))
       }

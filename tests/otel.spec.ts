@@ -25,6 +25,7 @@ async function listen(httpServer: HttpServer): Promise<number> {
   })
 
   const address = httpServer.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Unable to resolve test server port')
   }
@@ -33,12 +34,17 @@ async function listen(httpServer: HttpServer): Promise<number> {
 }
 
 async function closeHttpServer(httpServer: HttpServer): Promise<void> {
-  if (!httpServer.listening) return
+  if (!httpServer.listening) {
+    return
+  }
 
   await new Promise<void>((resolve, reject) => {
     httpServer.close((error) => {
-      if (error) reject(error)
-      else resolve()
+      if (error) {
+        reject(error)
+      } else {
+        resolve()
+      }
     })
   })
 }
@@ -109,10 +115,12 @@ test.group('socket instrumentation', (group) => {
 
   test('records metrics with a meter provider installed after construction', async ({ assert }) => {
     const exporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE)
+
     const reader = new PeriodicExportingMetricReader({
       exporter,
       exportIntervalMillis: 60_000,
     })
+
     const meterProvider = new MeterProvider({ readers: [reader] })
     const instrumentation = new SocketInstrumentation()
     instrumentation.setMeterProvider(meterProvider)
@@ -178,6 +186,7 @@ test.group('socket instrumentation', (group) => {
       await disconnected.promise
 
       await meterProvider.forceFlush()
+
       const activeSubscriptions =
         exporter
           .getMetrics()

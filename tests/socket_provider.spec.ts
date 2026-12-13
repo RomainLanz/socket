@@ -18,6 +18,7 @@ async function listen(httpServer: HttpServer): Promise<number> {
   })
 
   const address = httpServer.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Unable to resolve test server port')
   }
@@ -26,7 +27,9 @@ async function listen(httpServer: HttpServer): Promise<number> {
 }
 
 async function closeHttpServer(httpServer: HttpServer): Promise<void> {
-  if (!httpServer.listening) return
+  if (!httpServer.listening) {
+    return
+  }
 
   await new Promise<void>((resolve, reject) => {
     httpServer.close((error) => {
@@ -87,6 +90,7 @@ function makeApp(
       }
 
       const binding = singletons.get(key)
+
       if (!binding) {
         throw new Error(`Missing container binding: ${key}`)
       }
@@ -136,6 +140,7 @@ function makeServer(httpServer: HttpServer) {
       void request
       void response
       void containerResolver
+
       return new HttpContextFactory().create()
     },
 
@@ -143,16 +148,19 @@ function makeServer(httpServer: HttpServer) {
       let onError: (error: unknown) => void = (error) => {
         throw error
       }
+
       let onFinal = async () => {}
 
       return {
         errorHandler(handler: (error: unknown) => void) {
           onError = handler
+
           return this
         },
 
         finalHandler(handler: () => Promise<void>) {
           onFinal = handler
+
           return this
         },
 
@@ -164,6 +172,7 @@ function makeServer(httpServer: HttpServer) {
 
             if (!Middleware) {
               await onFinal()
+
               return
             }
 
@@ -216,6 +225,7 @@ test.group('socket provider', () => {
 
       return originalMake(key)
     }
+
     app.import = async () => ({ socketChannels: [GeneratedChannel] })
 
     const provider = new SocketProvider(app)
@@ -226,6 +236,7 @@ test.group('socket provider', () => {
     const result = await router.authorize({} as any, 'generated')
 
     assert.isTrue(result.success)
+
     if (result.success) {
       assert.strictEqual(result.instance.injectedDependency, dependency)
     }
@@ -235,6 +246,7 @@ test.group('socket provider', () => {
     class MiddlewareDependency {
       constructor(readonly resolver: object) {}
     }
+
     const resolvedDependencies: MiddlewareDependency[] = []
 
     // Applications emit this metadata through tsconfig.app; the package tsconfig does not.
@@ -269,6 +281,7 @@ test.group('socket provider', () => {
         importer: async () => ({ socketChannels: [GeneratedChannel] }),
       })
       .create(new URL('../', import.meta.url))
+
     await app.init()
     app.container.bindValue('logger', makeLogger())
     app.container.bind(MiddlewareDependency, (resolver) => {
@@ -282,7 +295,9 @@ test.group('socket provider', () => {
     const router = await app.container.make('socket.router')
     const result = await router.authorize({} as any, 'generated')
 
-    if (!result.success) throw result.cause
+    if (!result.success) {
+      throw result.cause
+    }
     assert.isTrue(result.success)
     assert.lengthOf(resolvedDependencies, 2)
     assert.instanceOf(resolvedDependencies[0], MiddlewareDependency)
@@ -293,10 +308,12 @@ test.group('socket provider', () => {
     const importFailure = Object.assign(new Error('missing channel dependency'), {
       code: 'ERR_MODULE_NOT_FOUND',
     })
+
     const failingApp = makeApp(createServer(), {})
     failingApp.import = async () => {
       throw importFailure
     }
+
     const failingProvider = new SocketProvider(failingApp)
     failingProvider.register()
     await assert.rejects(() => failingProvider.boot(), 'Failed to load generated socket channels')
@@ -320,8 +337,10 @@ test.group('socket provider', () => {
     server.createHttpContext = (...args) => {
       createdContexts += 1
       createdContext = originalCreate(...args)
+
       return createdContext
     }
+
     const app = makeApp(httpServer, {}, server)
     const provider = new SocketProvider(app)
     provider.register()
@@ -351,6 +370,7 @@ test.group('socket provider', () => {
     class NotAChannel {
       static pattern = 'invalid'
     }
+
     const app = makeApp(createServer(), {})
     app.import = async () => ({ socketChannels: [NotAChannel] })
     const provider = new SocketProvider(app)
@@ -392,12 +412,15 @@ test.group('socket provider', () => {
         },
       },
     }
+
     const server = makeServer(httpServer)
     const originalCreate = server.createHttpContext
     server.createHttpContext = (...args) => {
       order.push('context')
+
       return originalCreate(...args)
     }
+
     const app = makeApp(httpServer, config, server)
 
     const provider = new SocketProvider(app)
@@ -431,10 +454,12 @@ test.group('socket provider', () => {
         middleware: [ShortCircuitMiddleware],
         authenticate() {
           authenticated = true
+
           return { id: 'user-1' }
         },
       },
     })
+
     const provider = new SocketProvider(app)
     provider.register()
     await provider.boot()
@@ -476,10 +501,12 @@ test.group('socket provider', () => {
         middleware: [FailingMiddleware],
         authenticate() {
           authenticated = true
+
           return { id: 'user-1' }
         },
       },
     })
+
     const provider = new SocketProvider(app)
     provider.register()
     await provider.boot()
@@ -511,6 +538,7 @@ test.group('socket provider', () => {
     server.createHttpContext = () => {
       throw new Error('context failed')
     }
+
     const app = makeApp(httpServer, {}, server)
     const provider = new SocketProvider(app)
     provider.register()
@@ -542,6 +570,7 @@ test.group('socket provider', () => {
     server.createHttpContext = () => {
       throw new Error('context failed')
     }
+
     const logger = {
       child() {
         return this
@@ -551,6 +580,7 @@ test.group('socket provider', () => {
         throw new Error('logger failed')
       },
     } as any
+
     const app = makeApp(httpServer, {}, server, logger)
     const provider = new SocketProvider(app)
     provider.register()
@@ -579,10 +609,12 @@ test.group('socket provider', () => {
   test('closes connected clients before the HTTP server during app termination', async ({ assert }) => {
     const requestStarted = Promise.withResolvers<void>()
     const finishRequest = Promise.withResolvers<void>()
+
     const httpServer = createServer((_request, response) => {
       requestStarted.resolve()
       void finishRequest.promise.then(() => response.end('finished'))
     })
+
     let providerShutdownCalled = false
     let remainingHookCalled = false
 
@@ -603,6 +635,7 @@ test.group('socket provider', () => {
         },
       })
       .create(new URL('../', import.meta.url))
+
     app.rcContents({
       providers: [async () => ({ default: ShutdownProbeProvider }), async () => ({ default: SocketProvider })],
     })
@@ -631,6 +664,7 @@ test.group('socket provider', () => {
     const termination = app.terminate()
 
     let timeout: ReturnType<typeof setTimeout> | undefined
+
     try {
       const closeCode = await Promise.race([
         clientClosed.promise,
@@ -638,7 +672,10 @@ test.group('socket provider', () => {
           timeout = setTimeout(() => resolve(null), 500)
         }),
       ])
-      if (timeout) clearTimeout(timeout)
+
+      if (timeout) {
+        clearTimeout(timeout)
+      }
 
       assert.equal(closeCode, 1001, 'app termination should close WebSockets before draining HTTP')
       assert.isFalse(remainingHookCalled)
@@ -654,7 +691,10 @@ test.group('socket provider', () => {
           timeout = setTimeout(() => resolve(false), 500)
         }),
       ])
-      if (timeout) clearTimeout(timeout)
+
+      if (timeout) {
+        clearTimeout(timeout)
+      }
 
       assert.isTrue(terminatedInTime, 'app.terminate() should finish after the HTTP request drains')
       assert.isTrue(remainingHookCalled)
@@ -693,6 +733,7 @@ test.group('socket provider', () => {
         },
       })
       .create(new URL('../', import.meta.url))
+
     app.rcContents({
       providers: [async () => ({ default: ShutdownProbeProvider }), async () => ({ default: SocketProvider })],
     })
@@ -703,6 +744,7 @@ test.group('socket provider', () => {
     logger.warn = () => {
       throw new Error('Unable to log WebSocket shutdown warning')
     }
+
     app.container.bindValue('logger', logger)
     app.container.bindValue('server', makeServer(httpServer) as any)
     await app.boot()
@@ -712,6 +754,7 @@ test.group('socket provider', () => {
 
     let socket: SocketService | undefined
     let termination: Promise<void> | undefined
+
     try {
       await app.start(async () => {
         await listen(httpServer)
@@ -735,7 +778,9 @@ test.group('socket provider', () => {
       assert.isTrue(remainingHookCalled)
       assert.isTrue(providerShutdownCalled)
     } finally {
-      if (socket) await socket.close().catch(() => {})
+      if (socket) {
+        await socket.close().catch(() => {})
+      }
       await closeHttpServer(httpServer).catch(() => {})
       await termination?.catch(() => {})
     }

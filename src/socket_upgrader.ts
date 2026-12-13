@@ -44,10 +44,12 @@ export class SocketUpgrader<User = unknown> {
     if ('rejected' in result) {
       if (result.rejected === 'origin') {
         SocketUpgrader.reject(socket, 403, 'Forbidden')
+
         return true
       }
 
       SocketUpgrader.reject(socket, 401, 'Unauthorized')
+
       return true
     }
 
@@ -68,11 +70,13 @@ export class SocketUpgrader<User = unknown> {
 
   #matchesPath(request: IncomingMessage): boolean {
     const url = new URL(request.url ?? '/', 'ws://localhost')
+
     return url.pathname === this.#path
   }
 
   #isOriginAllowed(request: IncomingMessage, httpContext: HttpContext): boolean {
     const origin = request.headers.origin
+
     if (!origin) {
       return true
     }
@@ -82,14 +86,17 @@ export class SocketUpgrader<User = unknown> {
     }
 
     const host = request.headers.host
+
     if (!host) {
       return false
     }
 
     const forwardedHeader = request.headers['x-forwarded-proto']
+
     const forwardedProtocol = (Array.isArray(forwardedHeader) ? forwardedHeader[0] : forwardedHeader)
       ?.split(',')[0]
       ?.trim()
+
     const protocol =
       forwardedProtocol === 'http' || forwardedProtocol === 'https'
         ? forwardedProtocol
@@ -131,6 +138,7 @@ export class SocketUpgrader<User = unknown> {
       request,
       async (httpContext) => {
         const accepted = await this.#authenticate(httpContext)
+
         return accepted ? { accepted } : { rejected: 'authentication' }
       },
       (httpContext) => {
@@ -141,6 +149,7 @@ export class SocketUpgrader<User = unknown> {
 
   async #authenticate(httpContext: HttpContext): Promise<AcceptedUpgrade<User> | null> {
     const config = this.config
+
     if (!config?.authenticate) {
       return {}
     }
@@ -165,6 +174,7 @@ export class SocketUpgrader<User = unknown> {
       } catch {
         // Error reporting must never change an authentication rejection.
       }
+
       return null
     }
   }

@@ -11,9 +11,11 @@ test.group('PendingWork', () => {
     const second = Promise.withResolvers<void>()
     work.track(second.promise)
     let settled = false
+
     const waiting = work.settled()!.then(() => {
       settled = true
     })
+
     await new Promise((resolve) => setTimeout(resolve, 10))
     assert.isFalse(settled)
 

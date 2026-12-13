@@ -75,6 +75,7 @@ export class PresenceManager {
 
     this.#deleteSocketPresence(socket, channel)
     const stillPresent = [...(channelPresence?.values() ?? [])].some((other) => other.id === user?.id)
+
     return stillPresent ? undefined : user
   }
 
@@ -174,8 +175,10 @@ export class PresenceManager {
 
   async #getFromSockets(channel: string): Promise<PresenceData> {
     const sockets = await this.#fetchSockets!(channel)
+
     const users = sockets.flatMap((socket): Array<[string, PresenceUser]> => {
       const user = socket.data?.[PRESENCE_DATA_KEY]?.[channel]
+
       return user ? [[socket.id, user]] : []
     })
 
@@ -187,6 +190,7 @@ export class PresenceManager {
 
     for (const connection of connections) {
       const current = usersById.get(connection[1].id)
+
       if (!current || this.#compareConnections(connection, current) < 0) {
         usersById.set(connection[1].id, connection)
       }
@@ -208,6 +212,7 @@ export class PresenceManager {
     [rightSocketId, rightUser]: [string, PresenceUser],
   ): number {
     const joinedAtDifference = leftUser.joinedAt.getTime() - rightUser.joinedAt.getTime()
+
     return joinedAtDifference || leftSocketId.localeCompare(rightSocketId)
   }
 

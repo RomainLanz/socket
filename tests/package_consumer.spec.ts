@@ -45,11 +45,13 @@ test.group('packaged consumers', () => {
     cleanup(() => rm(staging, { recursive: true, force: true }))
 
     await execFileAsync('corepack', ['yarn@4.18.0', 'build'], { cwd: process.cwd() })
+
     const { stdout } = await execFileAsync(
       'npm',
       ['pack', '--json', '--ignore-scripts', '--pack-destination', staging],
       { cwd: process.cwd() },
     )
+
     const [{ filename }] = JSON.parse(stdout) as Array<{ filename: string }>
     const tarball = join(staging, filename)
 
@@ -135,6 +137,7 @@ export function readConnection(connection: AuthenticatedSocket['raw']['connectio
     const packageJson = JSON.parse(
       await readFile(join(completeConsumer, 'node_modules', '@rlanz', 'socket', 'package.json'), 'utf8'),
     )
+
     assert.equal(packageJson.packageManager, 'yarn@4.18.0')
     assert.notProperty(packageJson.peerDependencies, '@opentelemetry/core')
     assert.notProperty(packageJson.peerDependenciesMeta, '@opentelemetry/core')

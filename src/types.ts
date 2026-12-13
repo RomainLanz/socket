@@ -6,7 +6,9 @@ import type { MiddlewareAsClass } from '@adonisjs/core/types/http'
 import type { WebSocket } from 'ws'
 
 export type { ChannelMessage, ChannelAck, ChannelServerEventsOf } from './shared_types.js'
+
 export type { Duration } from './duration.js'
+
 export type { SocketRetryQueueConfig, SocketTransportConfig } from './socket_bus.js'
 
 export interface RawSocket {

@@ -94,6 +94,7 @@ export class ChannelSubscriptions<User = unknown> {
 
   async #subscribe(socket: AuthenticatedSocket<User>, channelName: string): Promise<ChannelSubscribeResult> {
     const existing = await this.#refreshExistingSubscription(socket, channelName)
+
     if (existing) {
       return existing
     }
@@ -144,6 +145,7 @@ export class ChannelSubscriptions<User = unknown> {
       memberJoined: Promise.withResolvers(),
       joined: Promise.withResolvers(),
     }
+
     const attempts = this.#attempts.get(socket.id) ?? new Map()
     this.#attempts.set(socket.id, attempts.set(channelName, attempt))
     result.instance.$setContext(this.socketService, channelName, result.params, this.presenceManager)
@@ -173,6 +175,7 @@ export class ChannelSubscriptions<User = unknown> {
         if (!wasPresent) {
           await result.instance.onMemberJoin?.(socket, member, ...result.paramValues)
         }
+
         attempt.memberJoined.resolve(true)
         await result.instance.onJoin?.(socket, ...result.paramValues)
 
@@ -191,6 +194,7 @@ export class ChannelSubscriptions<User = unknown> {
 
         await result.instance.onJoin?.(socket, ...result.paramValues)
       }
+
       attempt.joined.resolve(true)
 
       // The socket closed while the join hooks ran; #detach runs its leave.
@@ -239,11 +243,13 @@ export class ChannelSubscriptions<User = unknown> {
 
   async leave(socket: AuthenticatedSocket<User>, channelName: string): Promise<boolean> {
     const attempt = this.#attempts.get(socket.id)?.get(channelName)
+
     if (attempt?.state !== 'active') {
       return false
     }
 
     await this.#detach(attempt)
+
     return true
   }
 
@@ -256,6 +262,7 @@ export class ChannelSubscriptions<User = unknown> {
   release(socket: AuthenticatedSocket<User>): Promise<void> {
     this.#closedSockets.add(socket)
     const attempts = [...(this.#attempts.get(socket.id)?.values() ?? [])]
+
     return Promise.all(attempts.map((attempt) => this.#detach(attempt))).then(() => {})
   }
 
@@ -273,7 +280,9 @@ export class ChannelSubscriptions<User = unknown> {
    * disconnect listeners. Returns those hooks.
    */
   #detach(attempt: SubscriptionAttempt<User>): Promise<void> {
-    if (attempt.cleanup) return attempt.cleanup
+    if (attempt.cleanup) {
+      return attempt.cleanup
+    }
 
     const { socket, subscription } = attempt
     const duringJoin = attempt.state === 'joining'
@@ -284,15 +293,20 @@ export class ChannelSubscriptions<User = unknown> {
     const lastLocalUser = this.presenceManager?.leave(subscription.channelName, socket.raw)
 
     const attempts = this.#attempts.get(socket.id)
+
     if (attempts?.get(subscription.channelName) === attempt) {
       attempts.delete(subscription.channelName)
-      if (attempts.size === 0) this.#attempts.delete(socket.id)
+
+      if (attempts.size === 0) {
+        this.#attempts.delete(socket.id)
+      }
     }
 
     attempt.cleanup = new Promise<void>((resolve) => setImmediate(resolve)).then(() =>
       this.#cleanupAfterLeave(attempt, lastLocalUser, duringJoin),
     )
     this.#leaveHooks.track(attempt.cleanup)
+
     return attempt.cleanup
   }
 
@@ -322,7 +336,9 @@ export class ChannelSubscriptions<User = unknown> {
           // The member may have rejoined while its onMemberJoin was running.
           // Skipping the leave then is the lesser evil: that member gets two
           // onMemberJoin and one onMemberLeave, instead of a leave while present.
-          if (duringJoin) presenceData = await this.presenceManager!.snapshot(channelName)
+          if (duringJoin) {
+            presenceData = await this.presenceManager!.snapshot(channelName)
+          }
           if (!presenceData.users.some((user) => user.id === lastLocalUser.id)) {
             const { joinedAt: _joinedAt, ...member } = lastLocalUser
             await subscription.instance.onMemberLeave?.(socket, member, ...subscription.paramValues)
@@ -333,7 +349,9 @@ export class ChannelSubscriptions<User = unknown> {
       }
     }
 
-    if (!(await attempt.joined.promise)) return
+    if (!(await attempt.joined.promise)) {
+      return
+    }
 
     try {
       await subscription.instance.onLeave?.(socket, ...subscription.paramValues)
@@ -356,6 +374,7 @@ export class ChannelSubscriptions<User = unknown> {
         JSON.stringify(result)
       } catch (error) {
         this.#warn(`failed to serialize handler response for channel "${payload.channel}": %s`, error)
+
         return { ok: false, error: 'Handler response is not serializable' }
       }
 
@@ -426,6 +445,7 @@ export class ChannelSubscriptions<User = unknown> {
       presenceData = await this.#getPresenceData(socket, channelName)
     } catch (error) {
       this.#warn(`failed to refresh subscription for channel "${channelName}": %s`, error)
+
       return {
         ack: { ok: false, error: 'Subscribe failed' },
         created: false,
@@ -436,6 +456,7 @@ export class ChannelSubscriptions<User = unknown> {
       JSON.stringify(presenceData)
     } catch (error) {
       this.#warn(`failed to serialize subscription response for channel "${channelName}": %s`, error)
+
       return {
         ack: { ok: false, error: 'Subscription response is not serializable' },
         created: false,

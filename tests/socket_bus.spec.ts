@@ -12,6 +12,7 @@ function makeFlakyTransport() {
     delivered: [] as unknown[],
     reconnect: undefined as (() => Promise<void> | void) | undefined,
   }
+
   const driver = () => {
     const transport = {
       setId() {
@@ -24,6 +25,7 @@ function makeFlakyTransport() {
         if (!state.available) {
           throw new Error('transport unavailable')
         }
+
         state.delivered.push(message)
       },
       async subscribe() {},
@@ -40,8 +42,10 @@ function makeFlakyTransport() {
 test.group('SocketBus', () => {
   test('rejects invalid retry queue limits before creating a transport', ({ assert }) => {
     let transports = 0
+
     const driver = () => {
       transports++
+
       return memory()()
     }
 
@@ -66,6 +70,7 @@ test.group('SocketBus', () => {
       let reconnect: (() => Promise<void> | void) | undefined
       let transportAvailable = false
       const delivered: unknown[] = []
+
       const driver = () => {
         const transport = {
           setId() {
@@ -78,6 +83,7 @@ test.group('SocketBus', () => {
             if (!transportAvailable) {
               throw new Error('transport unavailable')
             }
+
             delivered.push(message)
           },
           async subscribe() {},
@@ -87,6 +93,7 @@ test.group('SocketBus', () => {
 
         return transport
       }
+
       const bus = new SocketBus(
         { driver: driver as any, retryQueue },
         { channel() {}, broadcast() {}, presenceSockets: () => [] },
@@ -95,6 +102,7 @@ test.group('SocketBus', () => {
       for (let index = 0; index <= DEFAULT_RETRY_QUEUE_MAX_SIZE; index++) {
         bus.publishBroadcast(`event:${index}`, null)
       }
+
       await new Promise<void>((resolve) => setImmediate(resolve))
 
       transportAvailable = true
@@ -111,6 +119,7 @@ test.group('SocketBus', () => {
     let reconnect: (() => Promise<void> | void) | undefined
     let transportAvailable = false
     const delivered: unknown[] = []
+
     const driver = () => {
       const transport = {
         setId() {
@@ -123,6 +132,7 @@ test.group('SocketBus', () => {
           if (!transportAvailable) {
             throw new Error('transport unavailable')
           }
+
           delivered.push(message)
         },
         async subscribe() {},
@@ -132,6 +142,7 @@ test.group('SocketBus', () => {
 
       return transport
     }
+
     const bus = new SocketBus(
       { driver: driver as any, retryQueue: { maxSize: 2 } },
       { channel() {}, broadcast() {}, presenceSockets: () => [] },
@@ -155,6 +166,7 @@ test.group('SocketBus', () => {
 
   test('keeps queued publications when a duplicate reaches a full queue', async ({ assert }) => {
     const { state, driver } = makeFlakyTransport()
+
     const bus = new SocketBus(
       { driver, retryQueue: { maxSize: 2 } },
       { channel() {}, broadcast() {}, presenceSockets: () => [] },
@@ -186,10 +198,12 @@ test.group('SocketBus', () => {
     ])
     .run(async ({ assert, cleanup }, { retryInterval }) => {
       const { state, driver } = makeFlakyTransport()
+
       const bus = new SocketBus(
         { driver, retryQueue: { retryInterval } },
         { channel() {}, broadcast() {}, presenceSockets: () => [] },
       )
+
       cleanup(() => bus.close())
 
       bus.publishBroadcast('queued', null)
@@ -220,6 +234,7 @@ test.group('SocketBus', () => {
     const channel = `socket-bus-malformed-${crypto.randomUUID()}`
     const driver = memory()
     let received = 0
+
     const bus = new SocketBus(
       { driver, channel },
       {
@@ -230,6 +245,7 @@ test.group('SocketBus', () => {
         presenceSockets: () => [],
       },
     )
+
     const publisher = new Bus(driver())
     cleanup(async () => {
       await Promise.all([bus.close(), publisher.disconnect()])
@@ -253,6 +269,7 @@ test.group('SocketBus', () => {
   test('ignores malformed presence responses without leaving requests pending', async ({ assert, cleanup }) => {
     const channel = `socket-bus-malformed-presence-${crypto.randomUUID()}`
     const driver = memory()
+
     const responder = new SocketBus(
       { driver, channel },
       {
@@ -261,10 +278,12 @@ test.group('SocketBus', () => {
         presenceSockets: () => new Array(1),
       },
     )
+
     const requester = new SocketBus(
       { driver, channel, presenceTimeout: 10 },
       { channel() {}, broadcast() {}, presenceSockets: () => [] },
     )
+
     cleanup(async () => {
       await Promise.all([responder.close(), requester.close()])
     })
@@ -277,6 +296,7 @@ test.group('SocketBus', () => {
   test('restores presence dates and custom fields', async ({ assert, cleanup }) => {
     const channel = `socket-bus-presence-${crypto.randomUUID()}`
     const driver = memory()
+
     const responder = new SocketBus(
       { driver, channel },
       {
@@ -298,10 +318,12 @@ test.group('SocketBus', () => {
         ],
       },
     )
+
     const requester = new SocketBus(
       { driver, channel, presenceTimeout: 20 },
       { channel() {}, broadcast() {}, presenceSockets: () => [] },
     )
+
     cleanup(async () => {
       await Promise.all([responder.close(), requester.close()])
     })

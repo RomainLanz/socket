@@ -12,16 +12,19 @@ class Buffer {
 
   writeLine(value: string) {
     this.#lines.push(`${'  '.repeat(this.#indent)}${value}`)
+
     return this
   }
 
   indent() {
     this.#indent++
+
     return this
   }
 
   dedent() {
     this.#indent--
+
     return this
   }
 
@@ -32,16 +35,21 @@ class Buffer {
 
 function generate(files: { name: string; source: string }[]) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-assembler-'))
+
   const paths = files.map((file) => {
     const filePath = path.join(root, file.name)
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
+
     const source = file.source.replace(
       /export default class ([A-Za-z_$][\w$]*)(\s*)\{/,
       `export default class $1 extends BaseChannel$2{`,
     )
+
     fs.writeFileSync(filePath, `import { BaseChannel } from '@rlanz/socket'\n${source}`)
+
     return filePath
   })
+
   const configs = new Map<string, any>()
   const hook = generateSocketRegistry() as { run: (...args: any[]) => void }
   hook.run(
@@ -63,6 +71,7 @@ function generate(files: { name: string; source: string }[]) {
     { toImportPath: (filePath: string) => `#channels/${path.basename(filePath, '.ts')}` },
   )
   fs.rmSync(root, { recursive: true })
+
   return buffer.toString()
 }
 
@@ -135,14 +144,17 @@ test.group('assembler hook', () => {
     assert.include(output, `readonly 'alerts:read': 'read'`)
     assert.isBelow(output.indexOf('#channels/chat_channel'), output.indexOf('#channels/alerts_channel'))
     assert.include(output, `readonly channel: typeof import('#channels/chat_channel').default`)
+
     const generatedSource = ts.createSourceFile('socket.ts', output, ts.ScriptTarget.Latest, true) as ts.SourceFile & {
       parseDiagnostics: readonly ts.Diagnostic[]
     }
+
     assert.lengthOf(generatedSource.parseDiagnostics, 0)
   })
 
   test('registers customizable application discovery and output conventions', ({ assert }) => {
     const configs = new Map<string, any>()
+
     const hook = generateSocketRegistry({
       source: './app/realtime',
       glob: ['**/*.socket.ts'],
@@ -274,7 +286,9 @@ test.group('assembler hook', () => {
       null,
       {
         add(name: string, callback: typeof fileChanged) {
-          if (name === 'fileChanged') fileChanged = callback
+          if (name === 'fileChanged') {
+            fileChanged = callback
+          }
         },
       },
       {
@@ -324,6 +338,7 @@ test.group('assembler hook', () => {
     ]).replaceAll(`'#channels/payloads_channel'`, `'./channel.js'`)
 
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-generated-types-'))
+
     try {
       fs.writeFileSync(path.join(root, 'socket.ts'), output)
       fs.writeFileSync(
@@ -345,6 +360,7 @@ test.group('assembler hook', () => {
         skipLibCheck: true,
         target: ts.ScriptTarget.ESNext,
       })
+
       const diagnostics = ts.getPreEmitDiagnostics(program)
       assert.deepEqual(
         diagnostics.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),

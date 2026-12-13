@@ -18,6 +18,7 @@ export function toMilliseconds(duration: Duration): number | undefined {
   }
 
   const zero = ZERO_DURATION.exec(duration)
+
   if (zero) {
     return parseDurationExpression(`1${zero[1]}`) === undefined ? undefined : 0
   }

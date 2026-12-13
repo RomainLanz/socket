@@ -137,6 +137,7 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
     this.socket = socket
     this.channelName = channelName
     this.params = params
+
     if (presence) {
       this.presence = presence
     }
@@ -174,12 +175,17 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
     let index = 0
 
     const dispatch = async (): Promise<void> => {
-      if (index >= middlewares.length) return
+      if (index >= middlewares.length) {
+        return
+      }
 
       const middleware = middlewares[index++]
       let nextCalled = false
+
       const next = async (): Promise<void> => {
-        if (nextCalled) return
+        if (nextCalled) {
+          return
+        }
         nextCalled = true
         await dispatch()
       }

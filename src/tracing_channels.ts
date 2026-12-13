@@ -35,6 +35,7 @@ function createTracingChannel<Context extends object>(name: string): TracingChan
       try {
         return channel.traceSync(() => {
           const runner = operationRunners.get(message)
+
           return runner ? runner(() => Reflect.apply(fn, thisArg, args)) : Reflect.apply(fn, thisArg, args)
         }, message)
       } finally {
@@ -45,6 +46,7 @@ function createTracingChannel<Context extends object>(name: string): TracingChan
       try {
         return await channel.tracePromise(() => {
           const runner = operationRunners.get(message)
+
           return runner ? runner(() => Reflect.apply(fn, thisArg, args)) : Reflect.apply(fn, thisArg, args)
         }, message)
       } finally {

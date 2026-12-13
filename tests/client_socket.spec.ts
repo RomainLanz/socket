@@ -14,6 +14,7 @@ async function listen(httpServer: HttpServer): Promise<number> {
   })
 
   const address = httpServer.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Unable to resolve test server port')
   }
@@ -22,7 +23,9 @@ async function listen(httpServer: HttpServer): Promise<number> {
 }
 
 async function closeHttpServer(httpServer: HttpServer): Promise<void> {
-  if (!httpServer.listening) return
+  if (!httpServer.listening) {
+    return
+  }
 
   await new Promise<void>((resolve, reject) => {
     httpServer.close((error) => {
@@ -49,7 +52,9 @@ async function waitFor(assertion: () => boolean, timeout = 5000): Promise<void> 
   const startedAt = Date.now()
 
   while (Date.now() - startedAt < timeout) {
-    if (assertion()) return
+    if (assertion()) {
+      return
+    }
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
 
@@ -149,12 +154,14 @@ function mockWebSockets(cleanup: (restore: () => void) => void) {
   cleanup(() => {
     runtime.WebSocket = original
   })
+
   return sockets
 }
 
 test.group('client socket', () => {
   test('preserves websocket URL schemes and rejects unsupported protocols', async ({ assert, cleanup }) => {
     const sockets = mockWebSockets(cleanup)
+
     for (const [url, expected] of [
       ['http://example.com', 'ws://example.com/custom'],
       ['https://example.com', 'wss://example.com/custom'],
@@ -184,14 +191,17 @@ test.group('client socket', () => {
 
     const channel = 'rooms/main'
     const users = ['Ada', 'Bert'].map((id) => ({ id, joinedAt: '2026-06-03T00:00:00.000Z' }))
+
     const update = {
       type: 'event',
       channel,
       event: 'presence:update',
       data: { channel, users, count: 2 },
     } as const
+
     const events: string[] = []
     client.on('end', () => events.push('end'))
+
     const room = client
       .channel(channel)
       .listen('start', () => events.push('start'))
@@ -224,10 +234,12 @@ test.group('client socket', () => {
     await connection
 
     const events: string[] = []
+
     const channel = client
       .channel('chat/general')
       .listen<string>('welcome', (data) => events.push(data))
       .here(() => events.push('presence'))
+
     const subscribe = channel.subscribe({ timeout: 5 })
     ws.receive({ type: 'event', channel: channel.name, event: 'welcome', data: 'before' })
     await assert.rejects(() => subscribe, 'Subscribe timeout for channel: chat/general')
@@ -266,6 +278,7 @@ test.group('client socket', () => {
     router.register(SlowChannel)
     await socketService.boot(httpServer, {}, router, { warn() {}, info() {} } as any)
     const port = await listen(httpServer)
+
     const client = new ClientSocket({
       url: `http://127.0.0.1:${port}`,
       autoReconnect: false,
@@ -305,6 +318,7 @@ test.group('client socket', () => {
     })
 
     const port = await listen(httpServer)
+
     const client = new ClientSocket({
       url: `http://127.0.0.1:${port}`,
     })
@@ -331,10 +345,12 @@ test.group('client socket', () => {
     const subscribedChannels: string[] = []
     const received: unknown[] = []
     const firstHttpServer = createServer()
+
     const firstWsServer = createSocketServer(firstHttpServer, (channelName, reply) => {
       subscribedChannels.push(channelName)
       reply.ok()
     })
+
     const port = await listen(firstHttpServer)
 
     const client = new ClientSocket({
@@ -358,12 +374,14 @@ test.group('client socket', () => {
             socket.close(SERVICE_RESTART_CODE, 'Socket service restarting')
           }),
       )
+
       await Promise.all(restarted)
       await closeWsServer(firstWsServer)
       await closeHttpServer(firstHttpServer)
       await waitFor(() => client.state === 'disconnected')
 
       const secondHttpServer = createServer()
+
       const secondWsServer = createSocketServer(secondHttpServer, (channelName, reply) => {
         subscribedChannels.push(channelName)
         reply.ok()
@@ -406,6 +424,7 @@ test.group('client socket', () => {
     const firstHttpServer = createServer()
     const firstWsServer = createSocketServer(firstHttpServer, (_channelName, reply) => reply.ok())
     const port = await listen(firstHttpServer)
+
     const client = new ClientSocket({
       url: `http://127.0.0.1:${port}`,
       reconnectDelay: 5,
@@ -424,6 +443,7 @@ test.group('client socket', () => {
       await waitFor(() => client.state === 'disconnected')
 
       const secondHttpServer = createServer()
+
       const secondWsServer = createSocketServer(secondHttpServer, (_channelName, reply) => {
         reply.fail('Forbidden')
       })
@@ -452,9 +472,11 @@ test.group('client socket', () => {
 
   test('does not reconnect when automatic reconnection is disabled', async ({ assert }) => {
     const firstHttpServer = createServer()
+
     const firstWsServer = createSocketServer(firstHttpServer, (_channelName, reply) => {
       reply.ok()
     })
+
     const port = await listen(firstHttpServer)
 
     const client = new ClientSocket({
@@ -505,6 +527,7 @@ test.group('client socket', () => {
     })
     await socketService.boot(httpServer, {}, new ChannelRouter(), { warn() {}, info() {} } as any)
     const port = await listen(httpServer)
+
     const client = new ClientSocket({
       url: `http://127.0.0.1:${port}`,
       reconnectDelay: 5,
@@ -531,16 +554,21 @@ test.group('client socket', () => {
     let connections = 0
     wsServer.on('connection', (socket) => {
       connections += 1
-      if (connections === 1) socket.close(4000, 'maintenance')
+
+      if (connections === 1) {
+        socket.close(4000, 'maintenance')
+      }
     })
     const port = await listen(httpServer)
     const closes: Array<{ code: number; reason: string }> = []
+
     const client = new ClientSocket({
       url: `http://127.0.0.1:${port}`,
       reconnectDelay: 5,
       reconnectMaxDelay: 5,
       shouldReconnect(event) {
         closes.push({ code: event.code, reason: event.reason })
+
         return true
       },
     })
@@ -560,6 +588,7 @@ test.group('client socket', () => {
 
   test('keeps protocol-looking object channel ack payloads under data', async ({ assert }) => {
     const httpServer = createServer()
+
     const wsServer = createSocketServer(
       httpServer,
       (_channelName, reply) => {
@@ -573,6 +602,7 @@ test.group('client socket', () => {
         },
       }),
     )
+
     const port = await listen(httpServer)
 
     const client = new ClientSocket({
@@ -602,7 +632,9 @@ test.group('client socket', () => {
         count: 0,
       },
     }
+
     const httpServer = createServer()
+
     const wsServer = createSocketServer(
       httpServer,
       (_channelName, reply) => {
@@ -613,6 +645,7 @@ test.group('client socket', () => {
         data: domainPayload,
       }),
     )
+
     const port = await listen(httpServer)
 
     const client = new ClientSocket({
@@ -634,6 +667,7 @@ test.group('client socket', () => {
   test('sends client whispers through the channel protocol', async ({ assert }) => {
     const whispers: Record<string, unknown>[] = []
     const httpServer = createServer()
+
     const wsServer = createSocketServer(
       httpServer,
       (_channelName, reply) => {
@@ -644,6 +678,7 @@ test.group('client socket', () => {
         whispers.push(message)
       },
     )
+
     const port = await listen(httpServer)
 
     const client = new ClientSocket({
@@ -683,19 +718,24 @@ test.group('client socket', () => {
       ],
       count: 1,
     }
+
     const httpServer = createServer()
+
     const wsServer = createSocketServer(httpServer, (_channelName, reply) => {
       reply.ok({ presenceData })
     })
+
     const port = await listen(httpServer)
 
     const client = new ClientSocket({
       url: `http://127.0.0.1:${port}`,
     })
+
     const hereUsers: unknown[] = []
 
     try {
       await client.connect()
+
       const channel = await client[resolveChannel]('presence/general')
         .here((users) => {
           hereUsers.push(users)
@@ -724,13 +764,17 @@ test.group('client socket', () => {
       ],
       count: 1,
     }
+
     const httpServer = createServer()
+
     const wsServer = createSocketServer(httpServer, (_channelName, reply) => {
       reply.ok({ presenceData })
     })
+
     const port = await listen(httpServer)
     const snapshots: string[][] = []
     const client = new ClientSocket({ url: `http://127.0.0.1:${port}` })
+
     const channel = client[resolveChannel]('presence/general').here((users) =>
       snapshots.push(users.map((user) => user.name as string)),
     )
@@ -769,6 +813,7 @@ test.group('client socket', () => {
       users: [{ id: '1', name: 'Ada', joinedAt: '2026-06-03T08:00:00.000Z' }],
       count: 1,
     }
+
     const joinedPresence: PresenceData = {
       channel: 'presence/general',
       users: [
@@ -777,6 +822,7 @@ test.group('client socket', () => {
       ],
       count: 2,
     }
+
     const leftPresence: PresenceData = {
       channel: 'presence/general',
       users: [{ id: '2', name: 'Bert', joinedAt: '2026-06-03T08:01:00.000Z' }],
@@ -790,15 +836,18 @@ test.group('client socket', () => {
     const leavingUsers: string[] = []
 
     const firstHttpServer = createServer()
+
     const firstWsServer = createSocketServer(firstHttpServer, (channelName, reply) => {
       subscribedChannels.push(`first:${channelName}`)
       reply.ok({ presenceData: initialPresence })
     })
+
     const port = await listen(firstHttpServer)
 
     const client = new ClientSocket({
       url: `http://127.0.0.1:${port}`,
     })
+
     const channel = client[resolveChannel]('presence/general')
       .listen<{ text: string }>('chat:message', (message) => messages.push(message.text))
       .here((users) => hereSnapshots.push(users.map((user) => user.name as string)))
@@ -818,10 +867,13 @@ test.group('client socket', () => {
       await waitFor(() => client.state === 'disconnected')
 
       let resolveFailedSubscribe!: () => void
+
       const failedSubscribe = new Promise<void>((resolve) => {
         resolveFailedSubscribe = resolve
       })
+
       const secondHttpServer = createServer()
+
       const secondWsServer = createSocketServer(secondHttpServer, (channelName, reply) => {
         subscribedChannels.push(`second:${channelName}`)
         reply.fail('temporary subscribe failure')
@@ -842,10 +894,13 @@ test.group('client socket', () => {
         await closeHttpServer(secondHttpServer)
 
         let resolveSuccessfulResubscribe!: () => void
+
         const successfulResubscribe = new Promise<void>((resolve) => {
           resolveSuccessfulResubscribe = resolve
         })
+
         const thirdHttpServer = createServer()
+
         const thirdWsServer = createSocketServer(thirdHttpServer, (channelName, reply) => {
           subscribedChannels.push(`third:${channelName}`)
           reply.ok({ presenceData: initialPresence })
@@ -908,6 +963,7 @@ test.group('client socket', () => {
       const channel = client
         .channel('chat/general')
         .listen<{ text: string }>('chat:message', (message) => messages.push(message.text))
+
       await client.connect()
       await channel.subscribe()
 
@@ -968,6 +1024,7 @@ test.group('client socket', () => {
       users: [{ id: '1', name: 'Ada', joinedAt: '2026-06-03T08:00:00.000Z' }],
       count: 1,
     }
+
     const joinedPresence: PresenceData = {
       channel: 'presence/general',
       users: [
@@ -982,13 +1039,17 @@ test.group('client socket', () => {
     const joiningUsers: string[] = []
 
     const httpServer = createServer()
+
     const wsServer = createSocketServer(httpServer, (_channelName, reply) => {
       reply.ok({ presenceData: initialPresence })
     })
+
     const port = await listen(httpServer)
+
     const client = new ClientSocket({
       url: `http://127.0.0.1:${port}`,
     })
+
     const channel = client[resolveChannel]('presence/general')
       .listen<{ text: string }>('chat:message', (message) => messages.push(message.text))
       .here((users) => hereSnapshots.push(users.map((user) => user.name as string)))

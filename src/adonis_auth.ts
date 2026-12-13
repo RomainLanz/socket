@@ -8,6 +8,7 @@ interface AdonisAuthenticator {
 export function authenticateWithAdonisAuth<User = unknown>(): SocketAuthenticationHandler<User> {
   return async (ctx) => {
     const auth: unknown = Reflect.get(ctx.httpContext, 'auth')
+
     if (
       typeof auth !== 'object' ||
       auth === null ||
@@ -21,6 +22,7 @@ export function authenticateWithAdonisAuth<User = unknown>(): SocketAuthenticati
       authenticateUsing: Reflect.get(auth, 'authenticateUsing').bind(auth),
       getUserOrFail: Reflect.get(auth, 'getUserOrFail').bind(auth),
     }
+
     await authenticator.authenticateUsing()
 
     // The configured Adonis authenticator owns the application's User type.

@@ -1,7 +1,11 @@
 export { BaseChannel, SocketResponseError } from './src/base_channel.js'
+
 export { defineConfig } from './src/define_config.js'
+
 export { authenticateWithAdonisAuth } from './src/adonis_auth.js'
+
 export { configure } from './configure.js'
+
 export type {
   AuthenticatedSocket,
   ChannelAck,

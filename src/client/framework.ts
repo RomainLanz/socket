@@ -11,6 +11,7 @@ import type {
 } from './types.js'
 
 type AnySocket = Socket<any>
+
 type ServerEvents<Contract> = Contract extends ChannelContract<unknown, infer Events> ? Events : unknown
 
 type FrameworkChannelMember<Registry, Pattern extends string> =
@@ -23,16 +24,20 @@ type FrameworkChannelMember<Registry, Pattern extends string> =
 export type FrameworkChannel<Registry, Pattern extends string> = FrameworkChannelMember<Registry, Pattern>
 
 export type FrameworkChannelPattern<Registry> = ChannelPattern<Registry>
+
 /** Patterns of channels declared without parameters. */
 export type FrameworkStaticChannelPattern<Registry> = {
   [Pattern in ChannelPattern<Registry>]: ChannelParameters<Registry, Pattern> extends undefined ? Pattern : never
 }[ChannelPattern<Registry>]
+
 /** Patterns of channels declared with parameters. */
 export type FrameworkParameterizedChannelPattern<Registry> = Exclude<
   ChannelPattern<Registry>,
   FrameworkStaticChannelPattern<Registry>
 >
+
 export type FrameworkChannelCallArgs<Registry> = ChannelCallArgs<Registry>
+
 export type FrameworkChannelParameters<Registry, Pattern extends ChannelPattern<Registry>> = ChannelParameters<
   Registry,
   Pattern
@@ -106,6 +111,7 @@ function attachEvents(entry: ManagedEntry): void {
 
 function getEntry(socket: AnySocket, name: string): ManagedEntry {
   let entries = socketEntries.get(socket)
+
   if (!entries) {
     entries = new Map()
     socketEntries.set(socket, entries)
@@ -113,6 +119,7 @@ function getEntry(socket: AnySocket, name: string): ManagedEntry {
 
   const channel = socket[resolveChannel](name)
   let entry = entries.get(name)
+
   if (!entry || entry.channel !== channel) {
     entry = {
       channel,
@@ -137,47 +144,62 @@ export class ChannelLease {
   }
 
   listen(event: string, handler: EventHandler<any>): void {
-    if (this.#released) return
+    if (this.#released) {
+      return
+    }
 
     let managed = this.entry.events.get(event)
+
     if (!managed) {
       const handlers = new Set<EventHandler<any>>()
       managed = {
         handlers,
         dispatch: (data) => {
-          for (const listener of handlers) callClientHandler(listener, data)
+          for (const listener of handlers) {
+            callClientHandler(listener, data)
+          }
         },
       }
       this.entry.events.set(event, managed)
       this.entry.channel.$listen(event, managed.dispatch)
     }
+
     const registration: EventHandler<any> = (data) => handler(data)
     managed.handlers.add(registration)
     this.#listeners.push({ event, handler: registration })
   }
 
   release(): void {
-    if (this.#released) return
+    if (this.#released) {
+      return
+    }
     this.#released = true
 
     for (const { event, handler } of this.#listeners) {
       const managed = this.entry.events.get(event)
       managed?.handlers.delete(handler)
+
       if (managed?.handlers.size === 0) {
         this.entry.channel.$stopListening(event, managed.dispatch)
         this.entry.events.delete(event)
       }
     }
+
     this.#listeners = []
     this.entry.leases.delete(this)
 
     queueMicrotask(() => {
-      if (this.entry.leases.size > 0) return
+      if (this.entry.leases.size > 0) {
+        return
+      }
       const lifecycle = this.entry.lifecycle
       this.entry.lifecycle = undefined
       void lifecycle?.release().then(() => {
-        if (this.entry.leases.size > 0 || this.entry.lifecycle) return
+        if (this.entry.leases.size > 0 || this.entry.lifecycle) {
+          return
+        }
         const entries = socketEntries.get(this.entry.socket)
+
         if (entries?.get(this.entry.channel.name) === this.entry) {
           entries.delete(this.entry.channel.name)
         }
@@ -202,7 +224,9 @@ export function acquireChannel<Registry, const Args extends ChannelCallArgs<Regi
     attachEvents(entry)
     void lifecycle.ready
       .then(() => {
-        if (entry.lifecycle === lifecycle) attachEvents(entry)
+        if (entry.lifecycle === lifecycle) {
+          attachEvents(entry)
+        }
       })
       .catch((error) => {
         if (entry.lifecycle === lifecycle && entry.leases.size > 0 && entry.socket.connected) {
@@ -217,17 +241,22 @@ export function acquireChannel<Registry, const Args extends ChannelCallArgs<Regi
 /** Connects an exclusively owned socket and coalesces development-mode remounts. */
 export function acquireSocketOwnership(socket: AnySocket): () => void {
   let owner = socketOwners.get(socket)
+
   if (!owner) {
     owner = { count: 0, generation: 0 }
     socketOwners.set(socket, owner)
     socket.connect().catch(reportSubscriptionError)
   }
+
   owner.count++
   owner.generation++
 
   let released = false
+
   return () => {
-    if (released) return
+    if (released) {
+      return
+    }
     released = true
     owner.count--
     const generation = ++owner.generation

@@ -10,6 +10,7 @@ class FakeTransport implements ChannelTransport {
     const handlers = this.handlers.get(event) ?? new Set()
     handlers.add(handler as EventHandler<unknown>)
     this.handlers.set(event, handlers)
+
     return () => this.off(event, handler)
   }
 
@@ -45,6 +46,7 @@ test.group('client channel callback isolation', () => {
   test('rejects presence snapshots with duplicate user IDs', async ({ assert }) => {
     const transport = new FakeTransport()
     const joining: string[] = []
+
     const channel = new Channel<ChannelContract>('presence/general', transport).joining((user) => {
       joining.push(user.name as string)
     })
@@ -117,10 +119,14 @@ test.group('client channel callback isolation', () => {
 
     const transport = new FakeTransport()
     const order: string[] = []
+
     const channel = new Channel<ChannelContract>('presence/general', transport)
       .here((users) => {
         order.push(`here:${users.length}`)
-        if (users.length === 1) throw new Error('here failed')
+
+        if (users.length === 1) {
+          throw new Error('here failed')
+        }
       })
       .joining(async () => {
         order.push(`joining:${channel.count}`)
@@ -177,12 +183,14 @@ test.group('client channel callback isolation', () => {
 
     const transport = new FakeTransport()
     const calls: string[] = []
+
     const channel = new Channel<ChannelContract>('presence/general', transport)
       .listen('message', () => {
         calls.push('failing listener')
         throw new Error('listener failed')
       })
       .listen('message', () => calls.push('following listener'))
+
     await channel.subscribe()
 
     transport.emit('channel:presence/general:event', { event: 'message', data: {} })

@@ -29,6 +29,7 @@ export abstract class ChannelPatternSyntax {
 
   protected constructor(value: string) {
     const canonicalPattern = ChannelPatternSyntax.#normalize(value)
+
     if (canonicalPattern === SEPARATOR) {
       this.canonicalPattern = canonicalPattern
       this.segments = Object.freeze([Object.freeze({ kind: 'static', value: SEPARATOR })])
@@ -51,6 +52,7 @@ export abstract class ChannelPatternSyntax {
 
           while (index < length && remaining.charCodeAt(index) !== SLASH_CODE) {
             const parameterCharacter = remaining.charCodeAt(index)
+
             if (parameterCharacter === QUESTION_MARK_CODE) {
               marker = index
               optional = true
@@ -58,6 +60,7 @@ export abstract class ChannelPatternSyntax {
               marker = index
               suffix = remaining.slice(index)
             }
+
             index++
           }
 
@@ -80,9 +83,11 @@ export abstract class ChannelPatternSyntax {
         }
 
         start = index
+
         while (index < length && remaining.charCodeAt(index) !== SLASH_CODE) {
           index++
         }
+
         segments.push({ kind: 'static', value: remaining.slice(start, index) })
         remaining = remaining.slice(index)
         length -= index
@@ -96,16 +101,21 @@ export abstract class ChannelPatternSyntax {
   }
 
   static #normalize(value: string): string {
-    if (value === SEPARATOR) return value
+    if (value === SEPARATOR) {
+      return value
+    }
 
     // Remove one leading slash and one trailing slash. This keeps Matchit behavior.
     let normalized = value
+
     if (normalized.charCodeAt(0) === SLASH_CODE) {
       normalized = normalized.slice(1)
     }
+
     if (normalized.charCodeAt(normalized.length - 1) === SLASH_CODE) {
       normalized = normalized.slice(0, -1)
     }
+
     return normalized
   }
 }

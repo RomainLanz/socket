@@ -44,6 +44,7 @@ export class ClientPresenceSnapshot {
 
     const users: PresenceUser[] = []
     const userIds = new Set<string>()
+
     for (const candidate of data.users) {
       // Each user needs a unique ID and one transport timestamp.
       if (
@@ -56,6 +57,7 @@ export class ClientPresenceSnapshot {
       ) {
         return null
       }
+
       userIds.add(candidate.id)
       users.push(candidate as PresenceUser)
     }

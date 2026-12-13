@@ -62,6 +62,7 @@ export class BindableChannelPattern extends ChannelPatternSyntax {
           bindable = false
           break
         }
+
         bindingSegments.push({ kind: 'static', value: segment.value })
         serializedSegments.push(segment.value)
         continue
@@ -120,6 +121,7 @@ export class BindableChannelPattern extends ChannelPatternSyntax {
    */
   static parse(value: string): BindableChannelPattern | null {
     const pattern = new BindableChannelPattern(value)
+
     return pattern.#bindable ? pattern : null
   }
 
@@ -132,6 +134,7 @@ export class BindableChannelPattern extends ChannelPatternSyntax {
     }
 
     const values: string[] = []
+
     for (const segment of this.#bindingSegments) {
       if (segment.kind === 'static') {
         values.push(segment.value)
@@ -144,10 +147,12 @@ export class BindableChannelPattern extends ChannelPatternSyntax {
       if (value === undefined && segment.optional) {
         continue
       }
+
       if (value === undefined) {
         const label = segment.wildcard ? 'wildcard parameter' : `"${segment.name}" parameter`
         throw new Error(`Missing ${label} for channel: ${this.source}`)
       }
+
       if (typeof value !== 'string' && typeof value !== 'number') {
         throw new Error(`Invalid "${segment.name}" parameter for channel: ${this.source}`)
       }
@@ -158,6 +163,7 @@ export class BindableChannelPattern extends ChannelPatternSyntax {
       if (bound.length === 0 || (!segment.wildcard && bound.includes('/'))) {
         throw new Error(`Invalid "${segment.name}" parameter for channel: ${this.source}`)
       }
+
       values.push(bound)
     }
 

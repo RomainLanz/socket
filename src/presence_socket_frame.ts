@@ -1,7 +1,7 @@
 import { PRESENCE_DATA_KEY, type PresenceSocket, type PresenceUser } from './presence_manager.js'
 import type { Serializable } from '@boringnode/bus/types/core'
 
-type SerializablePresenceUser = {
+interface SerializablePresenceUser {
   [key: string]: Serializable
   id: string
   joinedAt: string
@@ -29,6 +29,7 @@ export class PresenceSocketFrame {
    */
   static fromSocket(channel: string, socket: PresenceSocket): PresenceSocketFrame {
     const user = socket.data[PRESENCE_DATA_KEY]?.[channel]
+
     if (!user || Number.isNaN(user.joinedAt.getTime())) {
       throw new Error(`Socket "${socket.id}" has no valid presence for channel "${channel}"`)
     }
@@ -79,18 +80,21 @@ export class PresenceSocketFrame {
         data: { ...data },
       })
     }
+
     if (!presence || typeof presence !== 'object' || Array.isArray(presence)) {
       return null
     }
 
     // Validate all members before this frame becomes a PresenceSocket.
     const restoredPresence: Record<string, PresenceUser> = {}
+
     for (const [channel, candidate] of Object.entries(presence)) {
       if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
         return null
       }
 
       const user = candidate as Record<string, unknown>
+
       if (typeof user.id !== 'string' || typeof user.joinedAt !== 'string' || Number.isNaN(Date.parse(user.joinedAt))) {
         return null
       }

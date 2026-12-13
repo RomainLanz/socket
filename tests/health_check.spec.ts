@@ -6,12 +6,17 @@ import { SocketHealthCheck } from '../src/health_check.js'
 import { SocketService } from './helpers/socket_service.js'
 
 async function closeHttpServer(httpServer: ReturnType<typeof createServer>): Promise<void> {
-  if (!httpServer.listening) return
+  if (!httpServer.listening) {
+    return
+  }
 
   await new Promise<void>((resolve, reject) => {
     httpServer.close((error) => {
-      if (error) reject(error)
-      else resolve()
+      if (error) {
+        reject(error)
+      } else {
+        resolve()
+      }
     })
   })
 }

@@ -1,4 +1,5 @@
 export { Socket } from './socket.js'
+
 export type {
   SocketOptions,
   ResubscribeErrorContext,

@@ -29,9 +29,11 @@ type RuntimeChannelParameters = object
 /** Constructs a concrete channel name from a supported generated pattern. @internal */
 export function buildChannelName(pattern: string, parameters: RuntimeChannelParameters = {}): string {
   const bindablePattern = BindableChannelPattern.parse(pattern)
+
   if (!bindablePattern) {
     throw new Error(`Unsupported generated channel pattern: ${pattern}`)
   }
+
   return bindablePattern.bind(parameters)
 }
 
@@ -46,6 +48,7 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
     const browserWindow = globalThis as typeof globalThis & {
       window?: { location?: { origin?: string } }
     }
+
     const browserOrigin =
       typeof globalThis === 'object' && browserWindow.window?.location?.origin
         ? browserWindow.window.location.origin
@@ -103,6 +106,7 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
   channel<const Args extends SocketChannelArgs<Registry>>(...args: Args): ChannelResult<Registry, Args[0]> {
     const [pattern, parameters] = args as [string, object?]
     const name = args.length > 1 ? buildChannelName(pattern, parameters) : pattern
+
     return this[resolveChannel](name) as ChannelResult<Registry, Args[0]>
   }
 
@@ -117,8 +121,10 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
 
   async leave(name: string): Promise<void> {
     const channel = this.#channels.get(name)
+
     if (channel) {
       await channel.unsubscribe()
+
       if (this.#channels.get(name) === channel && !channel.subscribed) {
         this.#channels.delete(name)
       }
@@ -149,7 +155,9 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
     const browserGlobal = globalThis as typeof globalThis & {
       location?: { origin?: string }
     }
+
     const url = new URL(this.#url || browserGlobal.location?.origin || 'http://localhost')
+
     if (url.protocol === 'http:') {
       url.protocol = 'ws:'
     } else if (url.protocol === 'https:') {
@@ -157,6 +165,7 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
     } else if (url.protocol !== 'ws:' && url.protocol !== 'wss:') {
       throw new Error(`Unsupported socket URL protocol: ${url.protocol}`)
     }
+
     url.pathname = this.#path
     url.hash = ''
 

@@ -12,6 +12,7 @@ async function listen(httpServer: HttpServer): Promise<number> {
   })
 
   const address = httpServer.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Unable to resolve test server port')
   }
@@ -20,7 +21,9 @@ async function listen(httpServer: HttpServer): Promise<number> {
 }
 
 async function closeHttpServer(httpServer: HttpServer): Promise<void> {
-  if (!httpServer.listening) return
+  if (!httpServer.listening) {
+    return
+  }
 
   await new Promise<void>((resolve, reject) => {
     httpServer.close((error) => {
@@ -37,7 +40,9 @@ async function waitFor(assertion: () => boolean, timeout = 5000): Promise<void> 
   const startedAt = Date.now()
 
   while (Date.now() - startedAt < timeout) {
-    if (assertion()) return
+    if (assertion()) {
+      return
+    }
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
 
@@ -86,6 +91,7 @@ async function connectClient(port: number): Promise<WebSocket> {
 function listenForEvents(client: WebSocket, event: string, received: unknown[]): void {
   client.on('message', (raw) => {
     const frame = JSON.parse(raw.toString())
+
     if (frame.type === 'event' && frame.event === event) {
       received.push(frame.data)
     }
@@ -253,6 +259,7 @@ test.group('socket service whispers', () => {
         event: 'typing',
         data: { active: true },
       })
+
       const closed = await peerClose
       await sleep(75)
 

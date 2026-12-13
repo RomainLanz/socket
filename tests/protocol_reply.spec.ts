@@ -6,12 +6,15 @@ const successfulAck: ChannelAck<number> = { ok: true, data: 1 }
 const failedAck: ChannelAck<number> = { ok: false, error: 'failed' }
 const successfulFrame: ServerProtocolMessage = { type: 'ack', ok: true, data: 1 }
 const failedFrame: ServerProtocolMessage = { type: 'ack', ok: false, error: 'failed' }
+
 void [successfulAck, failedAck, successfulFrame, failedFrame]
 
 // @ts-expect-error successful acknowledgements cannot contain an error
 const contradictorySuccess: ChannelAck = { ok: true, error: 'failed' }
+
 // @ts-expect-error failed acknowledgements require an error
 const missingError: ChannelAck = { ok: false }
+
 const contradictoryFailure: ServerProtocolMessage = {
   type: 'ack',
   ok: false,
@@ -19,6 +22,7 @@ const contradictoryFailure: ServerProtocolMessage = {
   // @ts-expect-error failed acknowledgement frames cannot contain data
   data: null,
 }
+
 void [contradictorySuccess, missingError, contradictoryFailure]
 
 test.group('protocol reply', () => {

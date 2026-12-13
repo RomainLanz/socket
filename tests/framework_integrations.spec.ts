@@ -139,6 +139,7 @@ class FakeChannel {
     this.subscribeCalls++
     this.subscribed = true
     this.active = true
+
     return this
   }
 
@@ -154,6 +155,7 @@ class FakeChannel {
     const handlers = this.listeners.get(event) ?? new Set()
     handlers.add(handler)
     this.listeners.set(event, handlers)
+
     return this
   }
 
@@ -162,8 +164,11 @@ class FakeChannel {
   }
 
   stopListening(event: string, handler?: EventHandler<any>): this {
-    if (handler) this.listeners.get(event)?.delete(handler)
-    else this.listeners.delete(event)
+    if (handler) {
+      this.listeners.get(event)?.delete(handler)
+    } else {
+      this.listeners.delete(event)
+    }
     return this
   }
 
@@ -172,20 +177,28 @@ class FakeChannel {
   }
 
   emit(event: string, data: unknown): void {
-    for (const handler of this.listeners.get(event) ?? []) handler(data)
+    for (const handler of this.listeners.get(event) ?? []) {
+      handler(data)
+    }
   }
 
   $acquire(): { ready: Promise<FakeChannel>; release: () => Promise<void> } {
     this.managedSubscriptions++
     const ready = this.isConnected() ? this.subscribe() : Promise.resolve(this)
     let released = false
+
     return {
       ready,
       release: async () => {
-        if (released) return
+        if (released) {
+          return
+        }
         released = true
         this.managedSubscriptions--
-        if (this.managedSubscriptions === 0) await this.unsubscribe()
+
+        if (this.managedSubscriptions === 0) {
+          await this.unsubscribe()
+        }
       },
     }
   }
@@ -201,10 +214,12 @@ class FakeSocket {
 
   channel(name: string): FakeChannel {
     let channel = this.channels.get(name)
+
     if (!channel) {
       channel = new FakeChannel(name, () => this.connected)
       this.channels.set(name, channel)
     }
+
     return channel
   }
 
@@ -214,6 +229,7 @@ class FakeSocket {
 
   onStateChange(handler: EventHandler<ConnectionState>): () => void {
     this.stateHandlers.add(handler)
+
     return () => this.stateHandlers.delete(handler)
   }
 
@@ -230,10 +246,15 @@ class FakeSocket {
   setState(state: ConnectionState): void {
     this.state = state
     this.connected = state === 'connected'
-    for (const handler of this.stateHandlers) handler(state)
+
+    for (const handler of this.stateHandlers) {
+      handler(state)
+    }
     if (this.connected) {
       for (const channel of this.channels.values()) {
-        if (channel.managedSubscriptions > 0 && !channel.active) void channel.subscribe()
+        if (channel.managedSubscriptions > 0 && !channel.active) {
+          void channel.subscribe()
+        }
       }
     }
   }
@@ -259,15 +280,21 @@ class CoreTransport implements ChannelTransport {
   request: ChannelTransport['request'] = (_message, _timeout, resolve, reject) => {
     this.subscribeCalls++
     const reply = this.subscribeReplies.shift()
-    if (reply) void reply.then(resolve, reject)
-    else resolve({ ok: true })
+
+    if (reply) {
+      void reply.then(resolve, reject)
+    } else {
+      resolve({ ok: true })
+    }
   }
 
   sendRequest<T>(message: Record<string, unknown>): Promise<T> {
     if (message.type === 'unsubscribe') {
       this.unsubscribeCalls++
+
       return (this.unsubscribeReplies.shift() ?? Promise.resolve({ ok: true })) as Promise<T>
     }
+
     return Promise.resolve({ ok: true }) as Promise<T>
   }
 
@@ -284,7 +311,9 @@ class CoreTransport implements ChannelTransport {
   }
 
   emit(event: string, data: unknown): void {
-    for (const handler of this.listeners.get(event) ?? []) handler(data)
+    for (const handler of this.listeners.get(event) ?? []) {
+      handler(data)
+    }
   }
 }
 
@@ -342,6 +371,7 @@ class BrowserWebSocket {
   send(raw: string): void {
     const message = JSON.parse(raw) as { id: string; type: string }
     this.requests.push(message.type)
+
     if (message.type === 'subscribe' || (message.type === 'unsubscribe' && this.autoReplyUnsubscribe)) {
       queueMicrotask(() => {
         this.#emit('message', {
@@ -355,7 +385,10 @@ class BrowserWebSocket {
 
   replyToUnsubscribe(): void {
     const id = this.#pendingUnsubscribes.shift()
-    if (id) this.#emit('message', { data: JSON.stringify({ id, type: 'ack', ok: true }) })
+
+    if (id) {
+      this.#emit('message', { data: JSON.stringify({ id, type: 'ack', ok: true }) })
+    }
   }
 
   serverEvent(channel: string, event: string, data: unknown): void {
@@ -365,7 +398,9 @@ class BrowserWebSocket {
   }
 
   #emit(event: string, payload: { data?: string }): void {
-    for (const listener of this.#listeners.get(event) ?? []) listener(payload)
+    for (const listener of this.#listeners.get(event) ?? []) {
+      listener(payload)
+    }
   }
 }
 
@@ -380,6 +415,7 @@ function installBrowserWebSocket(): { browserSockets: BrowserWebSocket[]; restor
       browserSockets.push(this)
     }
   }
+
   return {
     browserSockets,
     restore: () => {
@@ -413,21 +449,27 @@ function mountVue(socket: Socket<AppSocket>, setup: () => void): { unmount: () =
     nextSibling: () => null,
     patchProp() {},
   })
+
   const Child = defineComponent({
     setup() {
       setup()
+
       return () => null
     },
   })
+
   const app = renderer.createApp(
     defineComponent({
       setup() {
         vue.provideSocket(socket)
+
         return () => h(Child)
       },
     }),
   )
+
   app.mount({})
+
   return { unmount: () => app.unmount() }
 }
 
@@ -835,6 +877,7 @@ test.group('framework channel lifecycle', () => {
       WebSocket: unknown
       IS_REACT_ACT_ENVIRONMENT?: boolean
     }
+
     const OriginalWebSocket = runtime.WebSocket
     const originalActEnvironment = runtime.IS_REACT_ACT_ENVIRONMENT
     const browserSockets: BrowserWebSocket[] = []
@@ -861,12 +904,16 @@ test.group('framework channel lifecycle', () => {
     await Promise.resolve()
 
     const renderedChannels: Array<Channel<any> | null> = []
+
     function Probe() {
       renderedChannels.push(react.useChannel('chat/:room', { room: 'general' }))
+
       return null
     }
+
     function SettleLeave() {
       useLayoutEffect(() => browserSockets[0].replyToUnsubscribe(), [])
+
       return null
     }
 
@@ -875,7 +922,9 @@ test.group('framework channel lifecycle', () => {
       unstable_flushUntilNextPaint(): void
       unstable_flushAllWithoutAsserting(): void
     }
+
     runtime.IS_REACT_ACT_ENVIRONMENT = false
+
     const renderer: ReactTestRenderer = create(
       createElement(
         StrictMode,
@@ -883,6 +932,7 @@ test.group('framework channel lifecycle', () => {
         createElement(react.SocketProvider, { socket }, createElement(Probe), createElement(SettleLeave)),
       ),
     )
+
     Scheduler.unstable_flushUntilNextPaint()
     await leaving
     assert.notStrictEqual(socket.channel('chat/:room', { room: 'general' }), staleChannel)
@@ -930,6 +980,7 @@ test.group('framework channel lifecycle', () => {
         channel?.listenForWhisper('typing', () => received.whispers++)
         channel?.here(() => received.here++)
       }, [channel])
+
       return null
     }
 
@@ -973,6 +1024,7 @@ test.group('framework channel lifecycle', () => {
         { immediate: true },
       )
     })
+
     await flushTransitions()
 
     socket.disconnect()
@@ -1009,6 +1061,7 @@ test.group('framework channel lifecycle', () => {
 
     function Feed() {
       react.useChannelEvent('chat/:room', { room: 'general' }, 'message', () => received.hook++)
+
       return null
     }
 
@@ -1017,14 +1070,18 @@ test.group('framework channel lifecycle', () => {
         const channel = socket.channel('chat/:room', { room: 'general' })
         channel.listen('message', () => received.legacy++)
         channel.subscribe().catch(() => {})
+
         return () => void channel.unsubscribe().catch(() => {})
       }, [])
+
       return null
     }
 
     const render = (legacy: boolean) =>
       createElement(react.SocketProvider, { socket }, createElement(Feed), legacy ? createElement(Legacy) : null)
+
     const counts: number[] = []
+
     const deliver = () => {
       const before = received.legacy
       browserSockets[0].serverEvent('chat/general', 'message', null)
@@ -1066,6 +1123,7 @@ test.group('framework channel lifecycle', () => {
     const feed = mountVue(socket, () => {
       vue.useChannelEvent('chat/:room', { room: 'general' }, 'message', () => received.hook++)
     })
+
     const mountLegacy = () =>
       mountVue(socket, () => {
         const channel = socket.channel('chat/:room', { room: 'general' })
@@ -1075,7 +1133,9 @@ test.group('framework channel lifecycle', () => {
         })
         onUnmounted(() => void channel.unsubscribe().catch(() => {}))
       })
+
     const counts: number[] = []
+
     const deliver = () => {
       const before = received.legacy
       browserSockets[0].serverEvent('chat/general', 'message', null)
@@ -1107,9 +1167,11 @@ test.group('framework channel lifecycle', () => {
     const connection = socket.connect()
     browserSockets[0].open()
     await connection
+
     const app = mountVue(socket, () => {
       vue.useChannel('chat/:room', { room: 'general' })
     })
+
     await flushTransitions()
     const channel = socket.channel('chat/:room', { room: 'general' })
     assert.isTrue(channel.active)

@@ -9,6 +9,7 @@ export class SocketService<User = unknown> extends InternalSocketService<User> {
     return super.boot(...args, async (_request, handler, shortCircuitBeforeMiddleware) => {
       const httpContext = makeHttpContext()
       const earlyResult = await shortCircuitBeforeMiddleware?.(httpContext)
+
       return earlyResult === undefined ? handler(httpContext) : earlyResult
     })
   }

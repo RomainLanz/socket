@@ -106,6 +106,7 @@ test.group('socket fake', () => {
 function capture(callback: () => void): unknown {
   try {
     callback()
+
     return null
   } catch (error) {
     return error

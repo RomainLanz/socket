@@ -43,12 +43,14 @@ export class ChannelSubscriptionStorage {
     }
 
     subscriptions.delete(channelName)
+
     if (subscriptions.size === 0) {
       this.#subscriptions.delete(socketId)
     }
 
     const subscribers = this.#subscribers.get(channelName)
     subscribers?.delete(socketId)
+
     if (subscribers?.size === 0) {
       this.#subscribers.delete(channelName)
     }

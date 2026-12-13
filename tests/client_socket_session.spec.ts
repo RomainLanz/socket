@@ -49,11 +49,13 @@ class FakeWebSocket {
 test.group('client socket session', () => {
   test('correlates ack frames and routes server event frames without a WebSocket server', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
@@ -146,9 +148,11 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     const observedStates: string[] = []
 
     session.onStateChange(() => {
@@ -191,9 +195,11 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     const calls: string[] = []
     session.on('notice', async () => {
       calls.push('rejecting')
@@ -218,16 +224,19 @@ test.group('client socket session', () => {
   test('allows retrying after WebSocket creation throws', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
     let attempts = 0
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       createWebSocket(url) {
         attempts += 1
+
         if (attempts === 1) {
           throw new Error('WebSocket unavailable')
         }
 
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
@@ -245,11 +254,13 @@ test.group('client socket session', () => {
 
   test('allows reconnecting immediately after a manual disconnect', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
@@ -278,15 +289,18 @@ test.group('client socket session', () => {
 
   test('rejects pending acknowledgements when the connection closes', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       autoReconnect: false,
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     const connection = session.connect()
     sockets[0].emit('open')
     await connection
@@ -300,17 +314,20 @@ test.group('client socket session', () => {
   test('stops opening when a connected state callback disconnects reentrantly', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
     let connectedCalls = 0
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
       onConnected() {
         connectedCalls += 1
       },
     })
+
     const events: string[] = []
     session.on('connect', () => events.push('connect'))
     session.onStateChange((state) => {
@@ -342,18 +359,24 @@ test.group('client socket session', () => {
     const sockets: FakeWebSocket[] = []
     const states: string[] = []
     const events: string[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     session.on('disconnect', () => events.push('disconnect'))
     session.onStateChange((state) => {
       states.push(state)
-      if (state === 'connecting') session.disconnect()
+
+      if (state === 'connecting') {
+        session.disconnect()
+      }
     })
 
     await assert.rejects(() => session.connect(), 'Socket disconnected')
@@ -365,6 +388,7 @@ test.group('client socket session', () => {
 
   test('replaces a failed attempt even when its close event has not arrived', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 0,
@@ -372,6 +396,7 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
@@ -396,6 +421,7 @@ test.group('client socket session', () => {
 
   test('continues automatic retries after an error without a close event', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 0,
@@ -403,6 +429,7 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
@@ -424,6 +451,7 @@ test.group('client socket session', () => {
 
   test('keeps manual disconnect terminal during an automatic retry', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 0,
@@ -431,9 +459,11 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     cleanup(() => session.disconnect())
 
     const initial = session.connect()
@@ -454,20 +484,24 @@ test.group('client socket session', () => {
   test('consults shouldReconnect when an automatic retry errors before closing', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const codes: Array<number | undefined> = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 0,
       reconnectMaxDelay: 0,
       shouldReconnect(event) {
         codes.push(event.code)
+
         return codes.length === 1
       },
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     cleanup(() => session.disconnect())
 
     const initial = session.connect()
@@ -489,6 +523,7 @@ test.group('client socket session', () => {
 
   test('consults shouldReconnect when an automatic retry closes without an error', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 0,
@@ -497,9 +532,11 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     cleanup(() => session.disconnect())
 
     const initial = session.connect()
@@ -519,12 +556,14 @@ test.group('client socket session', () => {
   test('consults shouldReconnect when an automatic retry cannot create a WebSocket', async ({ assert, cleanup }) => {
     const sockets: FakeWebSocket[] = []
     const codes: Array<number | undefined> = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 0,
       reconnectMaxDelay: 0,
       shouldReconnect(event) {
         codes.push(event.code)
+
         return codes.length === 1
       },
       createWebSocket(url) {
@@ -534,9 +573,11 @@ test.group('client socket session', () => {
 
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     cleanup(() => session.disconnect())
 
     const initial = session.connect()
@@ -558,20 +599,24 @@ test.group('client socket session', () => {
 
     const sockets: FakeWebSocket[] = []
     const events: Array<Pick<CloseEvent, 'code' | 'wasClean'>> = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 0,
       reconnectMaxDelay: 0,
       shouldReconnect(event) {
         events.push({ code: event.code, wasClean: event.wasClean })
+
         return events.length === 1
       },
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     cleanup(() => session.disconnect())
 
     const initial = session.connect()
@@ -587,6 +632,7 @@ test.group('client socket session', () => {
 
   test('cancels a scheduled retry when connect is called manually', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 10,
@@ -594,6 +640,7 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
@@ -613,6 +660,7 @@ test.group('client socket session', () => {
 
   test('does not schedule a retry over a synchronous reconnect callback', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 10,
@@ -620,6 +668,7 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
@@ -628,7 +677,9 @@ test.group('client socket session', () => {
     sockets[0].emit('open')
     await initial
     session.onStateChange((state) => {
-      if (state === 'disconnected') void session.connect()
+      if (state === 'disconnected') {
+        void session.connect()
+      }
     })
 
     sockets[0].emit('close')
@@ -644,6 +695,7 @@ test.group('client socket session', () => {
     const sockets: FakeWebSocket[] = []
     const retryTimers: Array<{ delay: number; run(): void }> = []
     const originalSetTimeout = globalThis.setTimeout
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 1,
@@ -652,14 +704,17 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     cleanup(() => {
       globalThis.setTimeout = originalSetTimeout
     })
     globalThis.setTimeout = ((handler: () => void, timeout?: number) => {
       retryTimers.push({ delay: Number(timeout), run: handler })
+
       return Object.create(null) as ReturnType<typeof setTimeout>
     }) as typeof setTimeout
     session.onStateChange((state) => {
@@ -691,11 +746,13 @@ test.group('client socket session', () => {
     })
     globalThis.setTimeout = ((_handler: () => void, timeout?: number) => {
       delays.push(Number(timeout))
+
       return Object.create(null) as ReturnType<typeof setTimeout>
     }) as typeof setTimeout
 
     for (const random of [0, 1]) {
       const sockets: FakeWebSocket[] = []
+
       const session = new ClientSocketSession({
         buildUrl: () => 'ws://localhost/socket',
         reconnectDelay: 100,
@@ -704,6 +761,7 @@ test.group('client socket session', () => {
         createWebSocket(url) {
           const socket = new FakeWebSocket(url)
           sockets.push(socket)
+
           return socket as unknown as WebSocket
         },
       })
@@ -721,14 +779,17 @@ test.group('client socket session', () => {
     const sockets: FakeWebSocket[] = []
     const states: string[] = []
     const events: string[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })
+
     session.onStateChange((state) => states.push(state))
     session.on('disconnect', () => events.push('disconnect'))
 
@@ -743,6 +804,7 @@ test.group('client socket session', () => {
     })
     globalThis.setTimeout = ((_handler: () => void, _timeout?: number) => {
       scheduledRetries += 1
+
       return Object.create(null) as ReturnType<typeof setTimeout>
     }) as typeof setTimeout
 
@@ -756,6 +818,7 @@ test.group('client socket session', () => {
 
   test('does not let a failed reconnect tear down a newer connection attempt', async ({ assert }) => {
     const sockets: FakeWebSocket[] = []
+
     const session = new ClientSocketSession({
       buildUrl: () => 'ws://localhost/socket',
       reconnectDelay: 0,
@@ -763,6 +826,7 @@ test.group('client socket session', () => {
       createWebSocket(url) {
         const socket = new FakeWebSocket(url)
         sockets.push(socket)
+
         return socket as unknown as WebSocket
       },
     })

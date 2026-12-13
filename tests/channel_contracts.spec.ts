@@ -20,7 +20,7 @@ interface Acknowledgement {
   accepted: boolean
 }
 
-type ChatServerEvents = {
+interface ChatServerEvents {
   'chat:message': Message
 }
 
@@ -141,19 +141,24 @@ type IsNever<Value> = [Value] extends [never] ? true : false
 const missingPatternIsRejected: IsNever<ChannelContractFor<AppSocket, 'missing'>> = true
 const dynamicPatternIsRejected: IsNever<ChannelContractFor<AppSocket, string>> = true
 const chatParameters: ChannelParameters<AppSocket, 'chat/:roomId'> = { roomId: 'general' }
+
 const chatClientPayload: ChannelClientEventPayload<AppSocket, 'chat/:roomId', 'chat:send'> = {
   body: 'Hello',
 }
+
 const chatBroadcastPayload: ChannelBroadcastPayload<AppSocket, 'chat/:roomId', 'chat:message'> = {
   id: 'message-1',
   body: 'Hello',
 }
+
 // @ts-expect-error generated dynamic parameter names are enforced
 const invalidChatParameters: ChannelParameters<AppSocket, 'chat/:roomId'> = { room: 'general' }
+
 // @ts-expect-error broadcast payloads are inferred from the dynamic channel contract
 const invalidChatBroadcastPayload: ChannelBroadcastPayload<AppSocket, 'chat/:roomId', 'chat:message'> = {
   body: 'Hello',
 }
+
 void [
   missingPatternIsRejected,
   dynamicPatternIsRejected,
@@ -203,9 +208,11 @@ function assertClientTypes(socket: Socket<AppSocket>, dynamicPattern: string) {
   const counter = socket.channel('counter')
   // @ts-expect-error static patterns do not take a parameter object
   socket.channel('counter', {})
+
   const counterAck: Promise<{ total: number }> = counter.sendWithAck('counter:increment', {
     amount: 2,
   })
+
   const resetAck: Promise<'reset'> = counter.sendWithAck('counter:reset')
   counter.send('counter:preview')
   counter.send('counter:preview', { amount: 2 })

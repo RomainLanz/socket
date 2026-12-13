@@ -38,13 +38,18 @@ export function createSocketHooks<Registry = never>() {
 
   function useSocket(): Socket<Registry> {
     const socket = useContext(SocketContext)
-    if (!socket) throw new Error('SocketProvider is missing')
+
+    if (!socket) {
+      throw new Error('SocketProvider is missing')
+    }
     return socket
   }
 
   function SocketProvider({ socket, children, owned = false }: SocketProviderProps<Registry>) {
     useEffect(() => {
-      if (!owned) return
+      if (!owned) {
+        return
+      }
       return acquireSocketOwnership(socket)
     }, [owned, socket])
 
@@ -53,6 +58,7 @@ export function createSocketHooks<Registry = never>() {
 
   function useSocketState(): ConnectionState {
     const socket = useSocket()
+
     return useSyncExternalStore(
       (notify) => socket.onStateChange(notify),
       () => socket.state,
@@ -70,6 +76,7 @@ export function createSocketHooks<Registry = never>() {
     const [pattern, parameters] = args
     const socket = useSocket()
     const name = pattern === null ? null : buildChannelName(pattern, parameters)
+
     const [acquired, setAcquired] = useState<{
       socket: Socket<Registry>
       name: string
@@ -79,11 +86,14 @@ export function createSocketHooks<Registry = never>() {
     useEffect(() => {
       if (pattern === null || name === null) {
         setAcquired(null)
+
         return
       }
+
       const channelArgs = createChannelCallArgs<Registry>(pattern, parameters)
       const { channel, lease } = acquireChannel(socket, ...channelArgs)
       setAcquired({ socket, name, channel })
+
       return () => lease.release()
     }, [name, pattern, socket])
 
@@ -116,10 +126,13 @@ export function createSocketHooks<Registry = never>() {
     handlerRef.current = handler
 
     useEffect(() => {
-      if (pattern === null || name === null) return
+      if (pattern === null || name === null) {
+        return
+      }
       const channelArgs = createChannelCallArgs<Registry>(pattern, parameters)
       const { lease } = acquireChannel(socket, ...channelArgs)
       lease.listen(event, (data) => handlerRef.current(data))
+
       return () => lease.release()
     }, [event, name, pattern, socket])
   }

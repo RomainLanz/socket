@@ -94,12 +94,15 @@ async function settleBeforeDeadline<Result>(
   deadline: number,
 ): Promise<PromiseSettledResult<Result> | null> {
   const remaining = deadline - Date.now()
+
   if (remaining <= 0) {
     void promise.catch(() => {})
+
     return null
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined
+
   try {
     return await Promise.race([
       promise.then(
@@ -111,7 +114,9 @@ async function settleBeforeDeadline<Result>(
       }),
     ])
   } finally {
-    if (timer) clearTimeout(timer)
+    if (timer) {
+      clearTimeout(timer)
+    }
   }
 }
 
@@ -231,7 +236,9 @@ function closeConnection(connection: WebSocket, code: number, reason: string): v
  * handshake quickly, instead of letting ws hold it for its 30s close timeout.
  */
 function closeAndTerminate(connection: WebSocket, code: number, reason: string): void {
-  if (connection.readyState === WebSocket.CLOSED) return
+  if (connection.readyState === WebSocket.CLOSED) {
+    return
+  }
 
   connection.close(code, reason)
   const terminateTimer = setTimeout(() => connection.terminate(), FORCED_CLOSE_DELAY)
@@ -311,6 +318,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
    */
   get server(): WebSocketServer {
     const runtime = this.#runtime
+
     if (!runtime) {
       throw new Error('WebSocket server is not initialized. Call boot() first.')
     }
@@ -333,26 +341,45 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   }
 
   get #runtime(): SocketServiceRuntime<User> | undefined {
-    if (this.#lifecycle.status === 'ready') return this.#lifecycle.runtime
-    if (this.#lifecycle.status !== 'failed') return undefined
+    if (this.#lifecycle.status === 'ready') {
+      return this.#lifecycle.runtime
+    }
+    if (this.#lifecycle.status !== 'failed') {
+      return undefined
+    }
 
     const resources = this.#lifecycle.resources
-    if (!resources) return undefined
-    if (resources.kind === 'runtime') return resources
+
+    if (!resources) {
+      return undefined
+    }
+    if (resources.kind === 'runtime') {
+      return resources
+    }
     return resources.runtime
   }
 
   get #channelSubscriptions(): ChannelSubscriptions<User> | undefined {
     const resources = this.#resources
-    if (!resources) return undefined
-    if (resources.kind === 'runtime') return resources.channelSubscriptions
+
+    if (!resources) {
+      return undefined
+    }
+    if (resources.kind === 'runtime') {
+      return resources.channelSubscriptions
+    }
     return resources.runtime?.channelSubscriptions ?? resources.channelSubscriptions
   }
 
   get #bus(): SocketBus | null | undefined {
     const resources = this.#resources
-    if (!resources) return undefined
-    if (resources.kind === 'runtime') return resources.bus
+
+    if (!resources) {
+      return undefined
+    }
+    if (resources.kind === 'runtime') {
+      return resources.bus
+    }
     return resources.runtime?.bus ?? resources.bus
   }
 
@@ -362,11 +389,17 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
   #closeBootBusAfterStart(operation: SocketServiceBootOperation<User>): Promise<void> {
     const bus = operation.bus
-    if (!bus) return Promise.resolve()
-    if (operation.busCloseAfterStart) return operation.busCloseAfterStart
+
+    if (!bus) {
+      return Promise.resolve()
+    }
+    if (operation.busCloseAfterStart) {
+      return operation.busCloseAfterStart
+    }
 
     const close = bus.close()
     operation.busCloseAfterStart = close
+
     return close
   }
 
@@ -383,28 +416,36 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     logger: Logger,
     runWithHttpContext: SocketUpgradeContextRunner,
   ): Promise<void> {
-    if (this.#lifecycle.status === 'ready') return Promise.resolve()
-    if (this.#lifecycle.status === 'starting') return this.#lifecycle.operation.promise
+    if (this.#lifecycle.status === 'ready') {
+      return Promise.resolve()
+    }
+    if (this.#lifecycle.status === 'starting') {
+      return this.#lifecycle.operation.promise
+    }
     if (this.#lifecycle.status === 'stopping') {
       return Promise.reject(new Error('Socket service is stopping'))
     }
+
     if (this.#lifecycle.status === 'failed' && this.#lifecycle.resources) {
       return Promise.reject(new Error('Socket service must be closed before rebooting'))
     }
 
     this.#logger = logger
     const deferred = Promise.withResolvers<void>()
+
     const operation: SocketServiceBootOperation<User> = {
       kind: 'boot',
       promise: deferred.promise,
       closeRequested: false,
     }
+
     this.#lifecycle = { status: 'starting', operation }
 
     void this.#boot(httpServer, config, channelRouter, logger, runWithHttpContext, operation).then(
       deferred.resolve,
       deferred.reject,
     )
+
     return operation.promise
   }
 
@@ -450,6 +491,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         })
 
         await operation.bus.start()
+
         if (!this.#isStarting(operation)) {
           throw new Error('Socket service boot interrupted by shutdown')
         }
@@ -477,6 +519,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
             SocketUpgrader.reject(socket, 500, 'Internal Server Error')
           })
       }
+
       const runtime: SocketServiceRuntime<User> = {
         kind: 'runtime',
         server: websocketServer,
@@ -486,10 +529,12 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         bus: operation.bus ?? null,
         acceptingUpgrades: true,
       }
+
       operation.runtime = runtime
       httpServer.on('upgrade', upgradeHandler)
 
       this.#startHeartbeat(heartbeatConfig)
+
       if (!this.#isStarting(operation)) {
         throw new Error('Socket service boot interrupted by shutdown')
       }
@@ -501,9 +546,11 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         if (operation.closeRequested) {
           await this.#closeBootBusAfterStart(operation)
         }
+
         if (this.#lifecycle.status === 'failed' && this.#lifecycle.resources === operation && !this.#lifecycle.close) {
           await this.close()
         }
+
         throw error
       }
 
@@ -521,6 +568,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   ): void {
     if (!this.ready) {
       connection.terminate()
+
       return
     }
 
@@ -539,11 +587,13 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     connection.on('message', (data) => {
       if (getRawDataByteLength(data) > inboundMessageConfig.maxPayload) {
         closeConnection(connection, CLOSE_MESSAGE_TOO_BIG, 'Message too big')
+
         return
       }
 
       if (!this.#acceptMessageRate(socket.id, inboundMessageConfig)) {
         closeConnection(connection, CLOSE_POLICY_VIOLATION, 'Socket message rate limit exceeded')
+
         return
       }
 
@@ -551,6 +601,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
       if (message.type === 'ping') {
         this.#sendFrame(socket.raw.connection, { id: message.id, type: 'pong' })
+
         return
       }
 
@@ -558,7 +609,9 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         socket.id,
         async () => {
           // Messages queued before the socket closed are not handled.
-          if (this.#sockets.get(socket.id) !== socket) return
+          if (this.#sockets.get(socket.id) !== socket) {
+            return
+          }
 
           await this.#handleMessage(socket, message).catch((error) => {
             try {
@@ -601,6 +654,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
    */
   #finalizeSocket(socket: AuthenticatedSocket<User>): Promise<void> {
     const pending = this.#socketFinalizations.get(socket.id)
+
     if (pending) {
       return pending
     }
@@ -610,6 +664,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     }
 
     const channelSubscriptions = this.#channelSubscriptions
+
     const finalization = disconnectChannel
       .tracePromise(
         async () => {
@@ -632,12 +687,14 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       })
 
     this.#socketFinalizations.set(socket.id, finalization)
+
     return finalization
   }
 
   async #handleMessage(socket: AuthenticatedSocket<User>, message: TransportMessage): Promise<void> {
     if (!message.valid) {
       this.#sendFrame(socket.raw.connection, message.toRejectionFrame())
+
       return
     }
 
@@ -665,6 +722,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
           traceMessage.created = result?.created ?? false
           traceMessage.ok = result?.ack.ok ?? false
+
           if (!result?.ack.ok) {
             traceMessage.error = result?.ack.error ?? 'Socket service is not initialized'
           }
@@ -675,8 +733,10 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
           this.#sendFrame(socket.raw.connection, reply)
         }, traceMessage)
+
         return
       }
+
       case 'unsubscribe': {
         const traceMessage: SocketUnsubscribeMessage = {
           socketId: socket.id,
@@ -686,16 +746,21 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         await unsubscribeChannel.tracePromise(async () => {
           traceMessage.removed = (await this.#channelSubscriptions?.leave(socket, message.channel)) ?? false
           traceMessage.ok = true
+
           if (traceMessage.removed) {
             this.#emitLifecycleEvent('unsubscribe', { socket, channel: message.channel })
           }
+
           this.#sendFrame(socket.raw.connection, Reply.ok(message.id).toFrame())
         }, traceMessage)
+
         return
       }
+
       case 'message':
       case 'whisper': {
         await this.#handleChannelFrame(socket, message)
+
         return
       }
     }
@@ -706,6 +771,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     message: Extract<TransportMessage, { type: 'message' | 'whisper' }>,
   ): Promise<void> {
     const payload = message.toChannelMessage()
+
     const traceMessage: SocketChannelMessage = {
       socketId: socket.id,
       channel: payload.channel,
@@ -715,6 +781,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     await channelMessageChannel.tracePromise(async () => {
       const ack = await this.#handleChannelPayload(socket, message.type, payload)
       traceMessage.ok = ack.ok
+
       if (!ack.ok) {
         traceMessage.error = ack.error
       }
@@ -797,12 +864,14 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     switch (emission.target) {
       case 'channel': {
         const channel = emission.channel
+
         const serializedFrame = serializeFrame({
           type: 'event',
           channel,
           event: emission.event,
           data: emission.data,
         })
+
         this.#bus?.publishChannel(channel, emission.event, emission.data, emission.except)
 
         const traceMessage: SocketBroadcastMessage = {
@@ -811,19 +880,23 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
           event: emission.event,
           via: 'local',
         }
+
         if (emission.except) {
           traceMessage.except = emission.except
         }
 
         this.#traceBroadcast(traceMessage, () => this.#broadcastLocally(serializedFrame, channel, emission.except))
+
         return
       }
+
       case 'global': {
         const serializedFrame = serializeFrame({
           type: 'event',
           event: emission.event,
           data: emission.data,
         })
+
         this.#bus?.publishBroadcast(emission.event, emission.data)
         this.#traceBroadcast({ target: 'global', event: emission.event, via: 'local' }, () =>
           this.#broadcastLocally(serializedFrame),
@@ -842,12 +915,16 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     let serializedFrame = serializeFrame(frame)
 
     if (this.#exceedsOutboundPayload(serializedFrame)) {
-      if (frame.type !== 'ack') return false
+      if (frame.type !== 'ack') {
+        return false
+      }
       // A dropped acknowledgement would leave the client waiting for its timeout.
       serializedFrame = serializeFrame(Reply.error(frame.id, RESPONSE_TOO_BIG).toFrame())
+
       // A long request id can make even the error too big; closing is the only answer left.
       if (this.#exceedsOutboundPayload(serializedFrame)) {
         closeConnection(connection, CLOSE_MESSAGE_TOO_BIG, CLOSE_OUTBOUND_MESSAGE_TOO_BIG)
+
         return false
       }
     }
@@ -856,15 +933,20 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   }
 
   #sendWithBackpressure(connection: WebSocket, frame: string | Buffer): boolean {
-    if (connection.readyState !== WebSocket.OPEN) return false
+    if (connection.readyState !== WebSocket.OPEN) {
+      return false
+    }
 
     const size = typeof frame === 'string' ? Buffer.byteLength(frame) : frame.length
+
     if (connection.bufferedAmount + size > this.#outboundMessageConfig.maxBufferedAmount) {
       closeAndTerminate(connection, CLOSE_POLICY_VIOLATION, CLOSE_OUTBOUND_BUFFER_LIMIT)
+
       return false
     }
 
     connection.send(frame, { binary: false })
+
     return true
   }
 
@@ -874,26 +956,37 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
    */
   #exceedsOutboundPayload(serializedFrame: string): boolean {
     const size = Buffer.byteLength(serializedFrame)
-    if (size <= this.#outboundMessageConfig.maxOutboundPayload) return false
+
+    if (size <= this.#outboundMessageConfig.maxOutboundPayload) {
+      return false
+    }
 
     this.#warn(
       `dropped an outbound message of ${size} bytes over websocket.maxOutboundPayload (%d bytes)`,
       this.#outboundMessageConfig.maxOutboundPayload,
     )
+
     return true
   }
 
   #broadcastLocally(serializedFrame: string, channel?: string, except?: string[]): number {
-    if (this.#exceedsOutboundPayload(serializedFrame)) return 0
+    if (this.#exceedsOutboundPayload(serializedFrame)) {
+      return 0
+    }
     const frame = Buffer.from(serializedFrame)
+
     const recipients =
       channel === undefined ? this.#sockets.keys() : (this.#channelSubscriptions?.getSocketIds(channel) ?? [])
+
     let delivered = 0
 
     for (const socketId of recipients) {
-      if (except?.includes(socketId)) continue
+      if (except?.includes(socketId)) {
+        continue
+      }
 
       const socket = this.#sockets.get(socketId)
+
       if (socket && this.#sendWithBackpressure(socket.raw.connection, frame)) {
         delivered += 1
       }
@@ -943,6 +1036,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
     this.#fake = fake
     this.#broadcastSink = fake
+
     return fake
   }
 
@@ -957,14 +1051,19 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
     if (lifecycle.status === 'stopped') {
       this.#lifecycle = { status: 'failed', error: failure }
+
       return
     }
+
     if (lifecycle.status === 'starting') {
       this.#lifecycle = { status: 'failed', error: failure, resources: lifecycle.operation }
+
       return
     }
+
     if (lifecycle.status === 'ready') {
       this.#lifecycle = { status: 'failed', error: failure, resources: lifecycle.runtime }
+
       return
     }
 
@@ -994,6 +1093,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
   health(): SocketHealthSnapshot {
     const error = this.#lifecycle.status === 'failed' ? this.#lifecycle.error : undefined
+
     return {
       status: this.#lifecycle.status,
       ready: this.ready,
@@ -1074,6 +1174,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
     if (!rate || now - rate.intervalStartedAt >= config.messageRateInterval) {
       this.#messageRates.set(socketId, { count: 1, intervalStartedAt: now })
+
       return true
     }
 
@@ -1082,6 +1183,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     }
 
     rate.count += 1
+
     return true
   }
 
@@ -1098,8 +1200,13 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   /** Stops upgrades and closes WebSocket clients without closing the transport. */
   closeWebSockets(code = SERVER_GOING_AWAY_CODE, reason = SERVER_GOING_AWAY_REASON): Promise<void> {
     const runtime = this.#runtime
-    if (!runtime) return Promise.resolve()
-    if (runtime.webSocketsClose) return runtime.webSocketsClose
+
+    if (!runtime) {
+      return Promise.resolve()
+    }
+    if (runtime.webSocketsClose) {
+      return runtime.webSocketsClose
+    }
 
     runtime.acceptingUpgrades = false
     runtime.httpServer.off('upgrade', runtime.upgradeHandler)
@@ -1107,26 +1214,41 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     const deadline = Date.now() + this.#shutdownTimeout
     runtime.hooksDeadline = deadline
     const serverClose = this.#startServerClose(runtime)
+
     const close = (async () => {
       const errors = await this.#closeSockets(deadline, code, reason)
       errors.push(...(await this.#finishServerClose(serverClose, deadline)))
       this.#throwCloseErrors(errors)
     })()
+
     runtime.webSocketsClose = close
+
     return close
   }
 
   close(): Promise<void> {
     const lifecycle = this.#lifecycle
-    if (lifecycle.status === 'stopped') return Promise.resolve()
-    if (lifecycle.status === 'stopping') return lifecycle.close
-    if (lifecycle.status === 'failed' && lifecycle.close) return lifecycle.close
-    if (lifecycle.status === 'failed' && !lifecycle.resources) return Promise.resolve()
+
+    if (lifecycle.status === 'stopped') {
+      return Promise.resolve()
+    }
+    if (lifecycle.status === 'stopping') {
+      return lifecycle.close
+    }
+    if (lifecycle.status === 'failed' && lifecycle.close) {
+      return lifecycle.close
+    }
+    if (lifecycle.status === 'failed' && !lifecycle.resources) {
+      return Promise.resolve()
+    }
 
     if (lifecycle.status === 'starting') {
       return this.#startClose(lifecycle.operation, lifecycle.operation.promise)
     }
-    if (lifecycle.status === 'ready') return this.#startClose(lifecycle.runtime)
+
+    if (lifecycle.status === 'ready') {
+      return this.#startClose(lifecycle.runtime)
+    }
 
     return this.#startClose(lifecycle.resources!, undefined, lifecycle.error)
   }
@@ -1138,14 +1260,19 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   ): Promise<void> {
     const deferred = Promise.withResolvers<void>()
     const close = deferred.promise
-    if (resources.kind === 'boot') resources.closeRequested = true
+
+    if (resources.kind === 'boot') {
+      resources.closeRequested = true
+    }
     this.#lifecycle = preservedError
       ? { status: 'failed', error: preservedError, resources, close }
       : { status: 'stopping', resources, close }
 
     void this.#close(resources, pendingBoot).then(
       () => {
-        if (!('close' in this.#lifecycle) || this.#lifecycle.close !== close) return
+        if (!('close' in this.#lifecycle) || this.#lifecycle.close !== close) {
+          return
+        }
 
         this.#lifecycle =
           this.#lifecycle.status === 'failed'
@@ -1155,56 +1282,81 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       },
       (error) => {
         const failure = error instanceof Error ? error : new Error('Socket service shutdown failed')
+
         if ('close' in this.#lifecycle && this.#lifecycle.close === close) {
           this.#lifecycle = { status: 'failed', error: failure, close }
         }
+
         deferred.reject(error)
       },
     )
+
     return close
   }
 
   async #waitForBootClose(pendingBoot: Promise<void>, deadline: number): Promise<void> {
     const result = await settleBeforeDeadline(pendingBoot, deadline)
+
     if (result === null) {
       this.#warn('socket boot exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
     }
   }
 
   #startServerClose(runtime: SocketServiceRuntime<User> | undefined): Promise<unknown | null> {
-    if (!runtime) return Promise.resolve(null)
-    if (runtime.serverClose) return runtime.serverClose
+    if (!runtime) {
+      return Promise.resolve(null)
+    }
+    if (runtime.serverClose) {
+      return runtime.serverClose
+    }
 
     runtime.serverClose = new Promise((resolve) => {
       runtime.server.close((error) => resolve(error ?? null))
     })
+
     return runtime.serverClose
   }
 
   async #closeSockets(deadline: number, code: number, reason: string): Promise<unknown[]> {
     this.#stopHeartbeat()
     const sockets = [...this.#sockets.values()]
+
     for (const socket of sockets) {
       closeAndTerminate(socket.raw.connection, code, reason)
     }
 
     const finalizations = sockets.map((socket) => this.#finalizeSocket(socket))
+
     // Leave hooks and handlers, including those of sockets that closed earlier.
     for (const pending of [this.#runningHandlers.settled(), this.#channelSubscriptions?.drain()]) {
-      if (pending) finalizations.push(pending)
+      if (pending) {
+        finalizations.push(pending)
+      }
     }
-    if (finalizations.length === 0) return []
-    const results = await settleBeforeDeadline(Promise.allSettled(finalizations), deadline)
-    if (results === null) {
-      this.#warn('socket finalization exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
+
+    if (finalizations.length === 0) {
       return []
     }
-    if (results.status === 'rejected') return []
+    const results = await settleBeforeDeadline(Promise.allSettled(finalizations), deadline)
+
+    if (results === null) {
+      this.#warn('socket finalization exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
+
+      return []
+    }
+
+    if (results.status === 'rejected') {
+      return []
+    }
 
     const errors: unknown[] = []
+
     for (const result of results.value) {
-      if (result.status === 'rejected') errors.push(result.reason)
+      if (result.status === 'rejected') {
+        errors.push(result.reason)
+      }
     }
+
     return errors
   }
 
@@ -1213,47 +1365,66 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     bus: SocketBus | null | undefined,
     deadline: number,
   ): Promise<unknown[]> {
-    if (!bus) return []
+    if (!bus) {
+      return []
+    }
 
     const close =
       resources.kind === 'boot'
         ? (resources.busCloseAfterStart ?? (resources.busCloseBeforeStart ??= bus.close()))
         : bus.close()
+
     const result = await settleBeforeDeadline(close, deadline)
+
     if (result === null) {
       this.#warn('socket transport exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
+
       return []
     }
+
     return result.status === 'rejected' ? [result.reason] : []
   }
 
   async #finishServerClose(close: Promise<unknown | null>, deadline: number): Promise<unknown[]> {
     const result = await settleBeforeDeadline(close, deadline)
+
     if (result === null) {
       this.#warn('socket server exceeded the %dms shutdown timeout; forcing cleanup', this.#shutdownTimeout)
+
       return []
     }
-    if (result.status === 'rejected' || !result.value) return []
+
+    if (result.status === 'rejected' || !result.value) {
+      return []
+    }
     return [result.value]
   }
 
   #throwCloseErrors(errors: unknown[]): void {
-    if (errors.length === 0) return
+    if (errors.length === 0) {
+      return
+    }
 
     const error =
       errors.length === 1 && errors[0] instanceof Error
         ? errors[0]
         : new AggregateError(errors, 'Socket service shutdown failed')
+
     throw error
   }
 
   async #close(resources: SocketServiceResources<User>, pendingBoot?: Promise<void>): Promise<void> {
     const deadline = Date.now() + this.#shutdownTimeout
-    if (pendingBoot) await this.#waitForBootClose(pendingBoot, deadline)
+
+    if (pendingBoot) {
+      await this.#waitForBootClose(pendingBoot, deadline)
+    }
 
     const runtime = resources.kind === 'runtime' ? resources : resources.runtime
+
     const channelSubscriptions =
       runtime?.channelSubscriptions ?? (resources.kind === 'boot' ? resources.channelSubscriptions : undefined)
+
     const bus = runtime?.bus ?? (resources.kind === 'boot' ? resources.bus : undefined)
 
     if (runtime) {

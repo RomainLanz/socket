@@ -12,6 +12,7 @@ export class MessageQueue<Key = string> {
     this.#depths.set(key, depth + 1)
 
     const previous = this.#queues.get(key) ?? Promise.resolve()
+
     const next = previous
       .catch(() => {})
       .then(task)
@@ -31,6 +32,7 @@ export class MessageQueue<Key = string> {
       })
 
     this.#queues.set(key, next)
+
     return true
   }
 

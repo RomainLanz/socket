@@ -31,9 +31,13 @@ type Callable = (...args: never[]) => unknown
  * ```
  */
 type ClientMap<C> = C extends ChannelContract<infer E, unknown> ? E : unknown
+
 type ServerMap<C> = C extends ChannelContract<unknown, infer E> ? E : unknown
+
 type IsUnknown<T> = unknown extends T ? true : false
+
 type StringKey<T> = Extract<keyof T, string>
+
 type EventDataArgs<Payload> = undefined extends Payload ? [data?: Payload] : [data: Payload]
 
 export interface ChannelTransport extends SocketClientTransport {
@@ -160,6 +164,7 @@ export class Channel<Contract> {
    */
   here(handler: EventHandler<PresenceUser[]>): this {
     this.#hereHandler = handler
+
     return this
   }
 
@@ -168,6 +173,7 @@ export class Channel<Contract> {
    */
   joining(handler: EventHandler<PresenceUser>): this {
     this.#joiningHandler = handler
+
     return this
   }
 
@@ -176,6 +182,7 @@ export class Channel<Contract> {
    */
   leaving(handler: EventHandler<PresenceUser>): this {
     this.#leavingHandler = handler
+
     return this
   }
 
@@ -196,6 +203,7 @@ export class Channel<Contract> {
     const handlers = this.#eventHandlers.get(event) ?? new Set<Callable>()
     handlers.add(handler)
     this.#eventHandlers.set(event, handlers)
+
     return this
   }
 
@@ -218,6 +226,7 @@ export class Channel<Contract> {
     } else {
       this.#eventHandlers.delete(event)
     }
+
     return this
   }
 
@@ -232,7 +241,10 @@ export class Channel<Contract> {
   $stopListening(event: string, handler: EventHandler<any>): void {
     const handlers = this.#managedEventHandlers.get(event)
     handlers?.delete(handler)
-    if (handlers?.size === 0) this.#managedEventHandlers.delete(event)
+
+    if (handlers?.size === 0) {
+      this.#managedEventHandlers.delete(event)
+    }
   }
 
   /**
@@ -242,6 +254,7 @@ export class Channel<Contract> {
     const handlers = this.#eventHandlers.get(`${CLIENT_EVENT_PREFIX}${event}`) ?? new Set<Callable>()
     handlers.add(handler)
     this.#eventHandlers.set(`${CLIENT_EVENT_PREFIX}${event}`, handlers)
+
     return this
   }
 
@@ -250,8 +263,12 @@ export class Channel<Contract> {
    */
   stopListeningForWhisper<T = unknown>(event: string, handler?: EventHandler<T>): this {
     const name = `${CLIENT_EVENT_PREFIX}${event}`
-    if (handler) this.#eventHandlers.get(name)?.delete(handler)
-    else this.#eventHandlers.delete(name)
+
+    if (handler) {
+      this.#eventHandlers.get(name)?.delete(handler)
+    } else {
+      this.#eventHandlers.delete(name)
+    }
     return this
   }
 
@@ -271,6 +288,7 @@ export class Channel<Contract> {
     }
 
     this.#subscribed = true
+
     return this.#ensureSubscribed(options)
   }
 
@@ -291,8 +309,10 @@ export class Channel<Contract> {
             ? this.#remoteSynchronization.promise
             : Promise.resolve()
         }
+
         released = true
         this.#managedSubscriptions--
+
         return this.#unsubscribeIfUnused()
       },
     }
@@ -308,10 +328,13 @@ export class Channel<Contract> {
       await this.#remoteSynchronization.promise
     }
 
-    if (!this.subscribed) return this
+    if (!this.subscribed) {
+      return this
+    }
 
     if (this.#remoteSynchronization.status === 'subscribing') {
       await this.#remoteSynchronization.pending.promise
+
       return this
     }
 
@@ -330,15 +353,19 @@ export class Channel<Contract> {
     }
 
     const deferred = Promise.withResolvers<Channel<Contract>>()
+
     const synchronization: RemoteSynchronization<Contract> = {
       status: 'subscribing',
       pending: deferred,
       connected: true,
     }
+
     this.#remoteSynchronization = synchronization
 
     const timer = setTimeout(() => {
-      if (this.#remoteSynchronization !== synchronization) return
+      if (this.#remoteSynchronization !== synchronization) {
+        return
+      }
       this.#remoteSynchronization = { status: 'waitingForReconnect' }
       this.#resetConnectionState()
       synchronization.pending.reject(new Error(`Subscribe timeout for channel: ${this.name}`))
@@ -349,23 +376,31 @@ export class Channel<Contract> {
       { type: 'subscribe', channel: this.name },
       timeout,
       (response) => {
-        if (this.#remoteSynchronization !== synchronization) return
+        if (this.#remoteSynchronization !== synchronization) {
+          return
+        }
         clearTimeout(timer)
 
         if (!response.ok) {
           this.#remoteSynchronization = { status: 'waitingForReconnect' }
           this.#resetConnectionState()
           synchronization.pending.reject(new Error(response.error))
+
           return
         }
 
         this.#remoteSynchronization = { status: 'active' }
         const presence = ClientPresenceSnapshot.fromTransport(response.data?.presenceData, this.name)
-        if (presence) this.#handleInitialPresence(presence)
+
+        if (presence) {
+          this.#handleInitialPresence(presence)
+        }
         synchronization.pending.resolve(this)
       },
       (error) => {
-        if (this.#remoteSynchronization !== synchronization) return
+        if (this.#remoteSynchronization !== synchronization) {
+          return
+        }
         clearTimeout(timer)
         this.#remoteSynchronization = synchronization.connected
           ? { status: 'subscriptionUncertain' }
@@ -376,6 +411,7 @@ export class Channel<Contract> {
     )
 
     await deferred.promise
+
     return this
   }
 
@@ -385,6 +421,7 @@ export class Channel<Contract> {
   async unsubscribe(options: UnsubscribeOptions = {}): Promise<void> {
     this.#subscribed = false
     this.#clearUserCallbacks()
+
     return this.#unsubscribeIfUnused(options)
   }
 
@@ -410,13 +447,16 @@ export class Channel<Contract> {
   }
 
   #unsubscribeIfUnused(options: UnsubscribeOptions = {}): Promise<void> {
-    if (this.subscribed) return Promise.resolve()
+    if (this.subscribed) {
+      return Promise.resolve()
+    }
     if (this.#remoteSynchronization.status === 'unsubscribing') {
       return this.#remoteSynchronization.promise
     }
 
     const previousSynchronization = this.#remoteSynchronization
     const hadPendingSubscribe = previousSynchronization.status === 'subscribing'
+
     if (previousSynchronization.status === 'subscribing') {
       previousSynchronization.pending.reject(new Error(`Unsubscribed from channel: ${this.name}`))
     }
@@ -428,15 +468,18 @@ export class Channel<Contract> {
 
     if (!hadPendingSubscribe && !remoteSubscriptionPossible) {
       this.#cleanupTerminal()
+
       return Promise.resolve()
     }
 
     const timeout = options.timeout ?? 5000
     const deferred = Promise.withResolvers<void>()
+
     const synchronization: RemoteSynchronization<Contract> = {
       status: 'unsubscribing',
       promise: deferred.promise,
     }
+
     this.#remoteSynchronization = synchronization
     let remoteMayRemain = true
     let terminalSynchronization: RemoteSynchronization<Contract> | null = null
@@ -448,6 +491,7 @@ export class Channel<Contract> {
         remoteMayRemain = false
         clearTimeout(timer)
         deferred.resolve()
+
         if (this.#remoteSynchronization === terminalSynchronization) {
           this.#remoteSynchronization = { status: 'idle' }
         }
@@ -459,13 +503,19 @@ export class Channel<Contract> {
 
     const pending = deferred.promise
     void pending.finally(() => {
-      if (this.#remoteSynchronization !== synchronization) return
+      if (this.#remoteSynchronization !== synchronization) {
+        return
+      }
       terminalSynchronization = remoteMayRemain ? { status: 'remoteSubscriptionUncertain' } : { status: 'idle' }
       this.#remoteSynchronization = terminalSynchronization
       this.#resetConnectionState()
       this.#detachTransportListeners()
-      if (!this.subscribed) this.#clearCallbacks()
+
+      if (!this.subscribed) {
+        this.#clearCallbacks()
+      }
     })
+
     return pending
   }
 
@@ -485,14 +535,18 @@ export class Channel<Contract> {
   send(event: string, data?: unknown): this {
     if (!this.active) {
       console.warn(`Cannot send to channel ${this.name}: not subscribed`)
+
       return this
     }
+
     const payload: ChannelMessage = {
       channel: this.name,
       event,
       data,
     }
+
     this.#transport.send({ type: 'message', ...payload })
+
     return this
   }
 
@@ -502,14 +556,18 @@ export class Channel<Contract> {
   whisper<T = unknown>(event: string, data?: T): this {
     if (!this.active) {
       console.warn(`Cannot whisper to channel ${this.name}: not subscribed`)
+
       return this
     }
+
     const payload: ChannelMessage = {
       channel: this.name,
       event,
       data,
     }
+
     this.#transport.send({ type: 'whisper', ...payload })
+
     return this
   }
 
@@ -530,18 +588,22 @@ export class Channel<Contract> {
     if (!this.active) {
       throw new Error(`Cannot send to channel ${this.name}: not subscribed`)
     }
+
     const payload: ChannelMessage = {
       channel: this.name,
       event,
       data,
     }
+
     const response = await this.#transport.sendRequest<ChannelAck>({
       type: 'message',
       ...payload,
     })
+
     if (!response?.ok) {
       throw new Error(response?.error ?? `Channel handler failed: ${event}`)
     }
+
     return response.data
   }
 
@@ -551,26 +613,41 @@ export class Channel<Contract> {
   #setupSocketListeners(): void {
     this.#boundPresenceHandler = (data: unknown) => {
       // The subscribe ACK establishes the baseline for membership changes.
-      if (!this.active) return
+      if (!this.active) {
+        return
+      }
       const presenceData = ClientPresenceSnapshot.fromTransport(data, this.name)
-      if (!presenceData) return
+
+      if (!presenceData) {
+        return
+      }
       this.#handlePresenceUpdate(presenceData)
     }
+
     this.#transport.on(`channel:${this.name}:presence:update`, this.#boundPresenceHandler)
 
     this.#boundEventHandler = (data: unknown) => {
       const { status } = this.#remoteSynchronization
-      if (status !== 'active' && status !== 'subscribing') return
-      if (!data || typeof data !== 'object') return
+
+      if (status !== 'active' && status !== 'subscribing') {
+        return
+      }
+      if (!data || typeof data !== 'object') {
+        return
+      }
 
       const payload = data as { event?: string; data?: unknown }
-      if (!payload.event) return
+
+      if (!payload.event) {
+        return
+      }
 
       const handlers = this.#eventHandlers.get(payload.event)
       handlers?.forEach((handler) => callClientHandler(handler, payload.data))
       const managedHandlers = this.#managedEventHandlers.get(payload.event)
       managedHandlers?.forEach((handler) => callClientHandler(handler, payload.data))
     }
+
     this.#transport.on(`channel:${this.name}:event`, this.#boundEventHandler)
 
     // Mark the channel inactive when the socket disconnects.
@@ -585,8 +662,10 @@ export class Channel<Contract> {
       } else if (this.#remoteSynchronization.status === 'remoteSubscriptionUncertain') {
         this.#remoteSynchronization = { status: 'idle' }
       }
+
       this.#resetConnectionState()
     }
+
     this.#transport.on('disconnect', this.#boundDisconnectHandler)
   }
 

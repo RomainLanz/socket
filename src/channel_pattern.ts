@@ -27,6 +27,7 @@ export class ChannelPattern {
    */
   match(channelName: string): MatchParams | null {
     const params = matchRouteTokens(channelName, [this.tokens], true)
+
     return params === null ? null : normalizeChannelParams(params)
   }
 }

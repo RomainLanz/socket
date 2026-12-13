@@ -17,6 +17,7 @@ export function reportClientError(error: unknown): void {
 export function callClientHandler(handler: Callable, data?: unknown): void {
   try {
     const result = Reflect.apply(handler, undefined, [data])
+
     if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
       void Promise.resolve(result).catch(reportClientError)
     }

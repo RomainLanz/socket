@@ -7,10 +7,16 @@ export class PendingWork {
   #idle = Promise.withResolvers<void>()
 
   track(work: Promise<unknown>): void {
-    if (this.#count++ === 0) this.#idle = Promise.withResolvers()
-    const done = () => {
-      if (--this.#count === 0) this.#idle.resolve()
+    if (this.#count++ === 0) {
+      this.#idle = Promise.withResolvers()
     }
+
+    const done = () => {
+      if (--this.#count === 0) {
+        this.#idle.resolve()
+      }
+    }
+
     work.then(done, done)
   }
 

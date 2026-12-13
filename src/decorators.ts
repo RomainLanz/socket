@@ -2,7 +2,7 @@ import type { AuthenticatedSocket } from './types.js'
 
 type DecoratedChannelHandler<User> = (socket: AuthenticatedSocket<User>, data: unknown) => unknown
 
-type ChannelMessageHandlerDefinition = {
+interface ChannelMessageHandlerDefinition {
   event: string
   methodName: string | symbol
 }
@@ -40,11 +40,14 @@ export function getDecoratedChannelHandlers<User = unknown>(
   const constructors: object[] = []
 
   let proto = Object.getPrototypeOf(instance)
+
   while (proto && proto !== Object.prototype) {
     const constructor = Reflect.get(proto, 'constructor')
+
     if (typeof constructor === 'function') {
       constructors.unshift(constructor)
     }
+
     proto = Object.getPrototypeOf(proto)
   }
 
@@ -56,6 +59,7 @@ export function getDecoratedChannelHandlers<User = unknown>(
 
     for (const definition of definitions) {
       const handler = Reflect.get(instance, definition.methodName)
+
       if (typeof handler !== 'function') {
         continue
       }

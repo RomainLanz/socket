@@ -37,6 +37,7 @@ test.group('ClientPresenceSnapshot', () => {
       { channel: 'presence/general', users: [ada], count: 1 },
       'presence/general',
     )!
+
     const current = ClientPresenceSnapshot.fromTransport(
       { channel: 'presence/general', users: [bert], count: 1 },
       'presence/general',

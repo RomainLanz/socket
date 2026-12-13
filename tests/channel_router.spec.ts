@@ -109,6 +109,7 @@ test.group('channel router', () => {
     const result = await router.authorize({} as any, 'injected')
 
     assert.isTrue(result.success)
+
     if (result.success) {
       assert.strictEqual((result.instance as InjectedChannel).injectedDependency, dependency)
     }

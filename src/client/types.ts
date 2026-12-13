@@ -1,4 +1,5 @@
 export type { ChannelMessage, ChannelAck, ChannelServerEventsOf } from '../shared_types.js'
+
 import type { ChannelAck, ChannelServerEventsOf } from '../shared_types.js'
 
 /** Type-only contract carried by a browser channel. */

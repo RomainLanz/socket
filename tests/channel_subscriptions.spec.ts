@@ -78,9 +78,11 @@ test.group('channel subscriptions', () => {
 
     const socket = makeSocket()
     let subscriptions: ChannelSubscriptions
+
     const socketService = makeSocketService((channelName) => {
       return subscriptions.getSocketIds(channelName)
     })
+
     subscriptions = new ChannelSubscriptions(socketService, router, makeLogger())
 
     assert.deepEqual(await subscriptions.subscribe(socket, 'chat/general'), {
@@ -267,10 +269,12 @@ test.group('channel subscriptions', () => {
     await firstJoinStarted.promise
 
     const secondSubscription = subscriptions.subscribe(makeSocket('socket-2'), 'concurrent/general')
+
     const secondCompletedFirst = await Promise.race([
       secondSubscription.then(() => true),
       new Promise<false>((resolve) => setTimeout(() => resolve(false), 20)),
     ])
+
     releaseFirstJoin.resolve()
     await firstSubscription
 
@@ -285,6 +289,7 @@ test.group('channel subscriptions', () => {
     const router = new ChannelRouter()
     router.register(ChatChannel as any)
     const socket = makeSocket()
+
     const subscriptions = new ChannelSubscriptions(makeSocketService(), router, makeLogger(), undefined, {
       maxSubscriptionsPerSocket: 1,
       maxChannelNameLength: 12,
@@ -412,9 +417,11 @@ test.group('channel subscriptions', () => {
     const socket = makeSocket()
     const presence = new PresenceManager()
     let subscriptions: ChannelSubscriptions
+
     const socketService = makeSocketService((channelName) => {
       return subscriptions.getSocketIds(channelName)
     })
+
     subscriptions = new ChannelSubscriptions(socketService, router, makeLogger(), presence)
 
     assert.deepEqual(await subscriptions.subscribe(socket, 'presence/general'), {
@@ -472,6 +479,7 @@ test.group('channel subscriptions', () => {
 
       async onJoin() {
         FlakyChannel.joinCount += 1
+
         if (FlakyChannel.shouldFail) {
           throw new Error('boom')
         }
@@ -527,9 +535,11 @@ test.group('channel subscriptions', () => {
     secondSocket.user = { id: 'user-2', fullName: 'Grace' }
     const presence = new PresenceManager()
     let subscriptions: ChannelSubscriptions
+
     const socketService = makeSocketService((channelName) => {
       return subscriptions.getSocketIds(channelName)
     })
+
     subscriptions = new ChannelSubscriptions(socketService, router, makeLogger(), presence)
 
     await subscriptions.subscribe(firstSocket, 'presence-targets/general')
@@ -771,6 +781,7 @@ test.group('channel subscriptions', () => {
       subscriptions.subscribe(firstSocket, 'multi-tab/general'),
       subscriptions.subscribe(secondSocket, 'multi-tab/general'),
     ])
+
     const secondPresence = second.ack.presenceData as PresenceData
 
     assert.equal(secondPresence.count, 1)
@@ -799,9 +810,11 @@ test.group('channel subscriptions', () => {
 
       getPresenceInfo() {
         PresenceChannel.presenceReads += 1
+
         if (PresenceChannel.presenceReads > 1) {
           throw new Error('member source is no longer available')
         }
+
         return { id: 'user-1', data: { name: 'Ada' } }
       }
 

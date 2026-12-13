@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { SocketEmission, SocketEmissionSink, SocketEmissionTarget } from './broadcasting.js'
 
 export type SocketFakeTarget = SocketEmissionTarget
+
 export type SocketFakeEmission = SocketEmission
 
 type SocketFakeMatcher<Value> = Value | ((value: Value) => boolean)
@@ -138,7 +139,9 @@ export class SocketFake implements SocketEmissionSink {
 
   #matching(query: SocketFakeCountQuery | undefined): SocketFakeEmission[] {
     return this.#emissions.filter((emission) => {
-      if (!query) return true
+      if (!query) {
+        return true
+      }
 
       if (query.target && emission.target !== query.target) {
         return false

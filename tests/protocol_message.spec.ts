@@ -18,6 +18,7 @@ test.group('protocol message', () => {
 
     if (message.type !== 'message') {
       assert.fail('Expected a channel protocol message')
+
       return
     }
 
@@ -45,6 +46,7 @@ test.group('protocol message', () => {
 
     if (message.type !== 'whisper') {
       assert.fail('Expected a channel whisper protocol message')
+
       return
     }
 
@@ -70,6 +72,7 @@ test.group('protocol message', () => {
 
     if (message.valid) {
       assert.fail('Expected an invalid protocol message')
+
       return
     }
 
@@ -94,6 +97,7 @@ test.group('protocol message', () => {
 
     if (message.valid) {
       assert.fail('Expected an invalid protocol message')
+
       return
     }
 

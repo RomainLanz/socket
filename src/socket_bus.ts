@@ -11,7 +11,7 @@ const DEFAULT_CHANNEL = 'socket::broadcast'
 const DEFAULT_PRESENCE_TIMEOUT = 100
 export const DEFAULT_RETRY_QUEUE_MAX_SIZE = 1000
 
-type ChannelEventMessage = {
+interface ChannelEventMessage {
   [key: string]: Serializable
   type: 'channel:event'
   origin: string
@@ -21,7 +21,7 @@ type ChannelEventMessage = {
   except: string[]
 }
 
-type BroadcastEventMessage = {
+interface BroadcastEventMessage {
   [key: string]: Serializable
   type: 'broadcast:event'
   origin: string
@@ -29,7 +29,7 @@ type BroadcastEventMessage = {
   data: Serializable
 }
 
-type PresenceSocketsRequestMessage = {
+interface PresenceSocketsRequestMessage {
   [key: string]: Serializable
   type: 'presence:sockets:request'
   origin: string
@@ -37,7 +37,7 @@ type PresenceSocketsRequestMessage = {
   channel: string
 }
 
-type PresenceSocketsResponseMessage = {
+interface PresenceSocketsResponseMessage {
   [key: string]: Serializable
   type: 'presence:sockets:response'
   origin: string
@@ -90,6 +90,7 @@ function resolveRetryQueueConfig(config: SocketRetryQueueConfig | undefined) {
   }
 
   const interval = config?.retryInterval
+
   // A zero interval reads as "no periodic retry", so it is an alias of false.
   const retryInterval =
     interval === false || (interval !== undefined && toMilliseconds(interval) === 0)
@@ -116,7 +117,7 @@ interface PendingPresenceRequest {
   timeout: ReturnType<typeof setTimeout>
 }
 
-type ParsedPresenceSocketsResponseMessage = {
+interface ParsedPresenceSocketsResponseMessage {
   type: 'presence:sockets:response'
   origin: string
   target: string
@@ -134,6 +135,7 @@ function parseBusMessage(payload: unknown): ParsedSocketBusMessage | null {
   }
 
   const message = payload as Record<string, unknown>
+
   if (typeof message.origin !== 'string') {
     return null
   }
@@ -162,6 +164,7 @@ function parseBusMessage(payload: unknown): ParsedSocketBusMessage | null {
       }
 
       const sockets = Array.from(message.sockets, PresenceSocketFrame.fromTransport)
+
       return sockets.every((socket) => socket !== null)
         ? ({ ...message, sockets } as ParsedPresenceSocketsResponseMessage)
         : null
@@ -195,6 +198,7 @@ export class SocketBus {
     await this.#bus.subscribe(this.#channel, (payload) => {
       try {
         const message = parseBusMessage(payload)
+
         if (!message || message.origin === this.#origin) {
           return
         }
@@ -202,15 +206,19 @@ export class SocketBus {
         switch (message.type) {
           case 'channel:event':
             this.handlers.channel(message)
+
             return
           case 'broadcast:event':
             this.handlers.broadcast(message)
+
             return
           case 'presence:sockets:request':
             void this.#respondToPresenceRequest(message).catch(() => {})
+
             return
           case 'presence:sockets:response':
             this.#handlePresenceResponse(message)
+
             return
         }
       } catch {
@@ -220,7 +228,9 @@ export class SocketBus {
   }
 
   publishChannel(channel: string, event: string, data: unknown, except?: string[]): void {
-    if (this.#closing) return
+    if (this.#closing) {
+      return
+    }
 
     const message: SocketBusMessage = {
       type: 'channel:event',
@@ -235,7 +245,9 @@ export class SocketBus {
   }
 
   publishBroadcast(event: string, data: unknown): void {
-    if (this.#closing) return
+    if (this.#closing) {
+      return
+    }
 
     const message: BroadcastEventMessage = {
       type: 'broadcast:event',
@@ -243,11 +255,14 @@ export class SocketBus {
       event,
       data: data as Serializable,
     }
+
     void this.#bus.publish(this.#channel, message)
   }
 
   fetchPresenceSockets(channel: string): Promise<PresenceSocket[]> {
-    if (this.#closing) return Promise.resolve([])
+    if (this.#closing) {
+      return Promise.resolve([])
+    }
 
     const requestId = randomUUID()
 
@@ -275,6 +290,7 @@ export class SocketBus {
         requestId,
         channel,
       }
+
       void this.#bus.publish(this.#channel, message)
     })
   }
@@ -299,7 +315,9 @@ export class SocketBus {
   async #respondToPresenceRequest(
     message: Extract<SocketBusMessage, { type: 'presence:sockets:request' }>,
   ): Promise<void> {
-    if (this.#closing) return
+    if (this.#closing) {
+      return
+    }
 
     const response: PresenceSocketsResponseMessage = {
       type: 'presence:sockets:response',
@@ -308,6 +326,7 @@ export class SocketBus {
       requestId: message.requestId,
       sockets: this.handlers.presenceSockets(message.channel),
     }
+
     await this.#bus.publish(this.#channel, response as Serializable)
   }
 

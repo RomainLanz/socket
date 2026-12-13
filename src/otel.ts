@@ -62,7 +62,10 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
   constructor(config: SocketInstrumentationConfig = {}) {
     super('@rlanz/socket', packageJson.version, config)
     this._updateMetricInstruments()
-    if (this.isEnabled()) this.enable()
+
+    if (this.isEnabled()) {
+      this.enable()
+    }
   }
 
   get #messagingSystem(): string {
@@ -74,7 +77,9 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
   }
 
   protected _updateMetricInstruments() {
-    if (this.subscribed === undefined) return
+    if (this.subscribed === undefined) {
+      return
+    }
 
     this.#connectionCounter = this.meter.createCounter('rlanz_socket_connections_total', {
       description: 'Total number of accepted socket connections',
@@ -104,15 +109,20 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
 
   enable() {
     super.enable()
+
     // `InstrumentationBase` calls `enable()` from its constructor, before this
     // subclass's fields and private methods are installed on the instance.
     // During that premature call `this.subscribed` is still `undefined`, so the
     // guard prevents calling `#subscribe()` on a not-yet-branded instance.
-    if (this.subscribed !== undefined) this.#subscribe()
+    if (this.subscribed !== undefined) {
+      this.#subscribe()
+    }
   }
 
   disable() {
-    if (this.subscribed !== undefined) this.#unsubscribe()
+    if (this.subscribed !== undefined) {
+      this.#unsubscribe()
+    }
     super.disable()
   }
 
@@ -121,8 +131,12 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
   }
 
   #subscribe() {
-    if (this.subscribed) return
-    if (!this.isEnabled()) return
+    if (this.subscribed) {
+      return
+    }
+    if (!this.isEnabled()) {
+      return
+    }
 
     this.subscribed = true
 
@@ -209,14 +223,28 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
   }
 
   #unsubscribe() {
-    if (!this.subscribed) return
+    if (!this.subscribed) {
+      return
+    }
 
-    if (this.connectHandlers) connectChannel.unsubscribe(this.connectHandlers)
-    if (this.disconnectHandlers) disconnectChannel.unsubscribe(this.disconnectHandlers)
-    if (this.subscribeHandlers) subscribeChannel.unsubscribe(this.subscribeHandlers)
-    if (this.unsubscribeHandlers) unsubscribeChannel.unsubscribe(this.unsubscribeHandlers)
-    if (this.messageHandlers) channelMessageChannel.unsubscribe(this.messageHandlers)
-    if (this.broadcastHandlers) broadcastChannel.unsubscribe(this.broadcastHandlers)
+    if (this.connectHandlers) {
+      connectChannel.unsubscribe(this.connectHandlers)
+    }
+    if (this.disconnectHandlers) {
+      disconnectChannel.unsubscribe(this.disconnectHandlers)
+    }
+    if (this.subscribeHandlers) {
+      subscribeChannel.unsubscribe(this.subscribeHandlers)
+    }
+    if (this.unsubscribeHandlers) {
+      unsubscribeChannel.unsubscribe(this.unsubscribeHandlers)
+    }
+    if (this.messageHandlers) {
+      channelMessageChannel.unsubscribe(this.messageHandlers)
+    }
+    if (this.broadcastHandlers) {
+      broadcastChannel.unsubscribe(this.broadcastHandlers)
+    }
 
     this.subscribed = false
     this.spans = new WeakMap()
@@ -239,6 +267,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
   #handleDisconnectEnd(message: SocketDisconnectMessage) {
     this.#disconnectionCounter.add(1, { 'socket.disconnect.reason': message.reason })
     this.#activeConnections.add(-1)
+
     if (message.subscriptions) {
       this.#activeSubscriptions.add(-message.subscriptions)
     }
@@ -260,7 +289,10 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
 
     if (message.ok) {
       this.#subscriptionCounter.add(1, attributes)
-      if (message.created) this.#activeSubscriptions.add(1, attributes)
+
+      if (message.created) {
+        this.#activeSubscriptions.add(1, attributes)
+      }
     }
 
     this.#endSpanWithOutcome(message, attributes)
@@ -297,6 +329,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     const attributes = this.#broadcastAttributes(message)
 
     this.#broadcastCounter.add(1, attributes)
+
     if (message.delivered !== undefined) {
       this.#broadcastDeliveryCounter.add(message.delivered, attributes)
     }
@@ -309,7 +342,10 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
 
   #recordError(message: object & { error: unknown }) {
     const span = this.spans.get(message)
-    if (!span) return
+
+    if (!span) {
+      return
+    }
 
     if (message.error instanceof Error) {
       span.recordException(message.error)
@@ -335,12 +371,16 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     outcome?: { ok?: boolean; error?: string },
   ) {
     const span = this.spans.get(message)
-    if (!span) return
+
+    if (!span) {
+      return
+    }
 
     span.setAttributes(attributes)
 
     if (outcome?.ok === false) {
       span.setStatus({ code: SpanStatusCode.ERROR, message: outcome.error })
+
       if (outcome.error) {
         span.setAttribute('error.type', outcome.error)
       }
@@ -361,8 +401,12 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
       'socket.broadcast.via': message.via,
     }
 
-    if (message.channel) attributes['messaging.destination.name'] = message.channel
-    if (message.except) attributes['socket.broadcast.except_count'] = message.except.length
+    if (message.channel) {
+      attributes['messaging.destination.name'] = message.channel
+    }
+    if (message.except) {
+      attributes['socket.broadcast.except_count'] = message.except.length
+    }
 
     return attributes
   }
