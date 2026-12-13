@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
+import path from 'node:path'
 import { BindableChannelPattern } from './bindable_channel_pattern.js'
+import type { DevServer, TestRunner } from '@adonisjs/assembler'
 import type { CommonHooks } from '@adonisjs/assembler/types'
 import type { IndexGeneratorSourceConfig } from '@adonisjs/assembler/types'
 import type TypeScript from 'typescript'
@@ -402,8 +404,29 @@ export function generateSocketRegistry(options: SocketAssemblerHookOptions = {})
       } satisfies IndexGeneratorSourceConfig)
 
       hooks.add('fileChanged', (_relativePath, absolutePath) => {
-        return indexGenerator.addFile(absolutePath)
+        // A full reload can report a removed channel, which must not return to the registry.
+        if (fs.existsSync(absolutePath)) {
+          return indexGenerator.addFile(absolutePath)
+        }
       })
+
+      // Under `node ace serve --hmr`, hot-hook does not reload the app when a file is added or removed,
+      // so the provider would keep the channels it registered at boot. Ask for the full reload watch
+      // mode does.
+      const reloadChannels = (relativePath: string, absolutePath: string, parent: DevServer | TestRunner) => {
+        const isHmr = 'mode' in parent && parent.mode === 'hmr'
+
+        if (!isHmr || !absolutePath.startsWith(path.join(parent.cwdPath, source, path.sep))) {
+          return
+        }
+
+        const reload = { source: 'watcher', hotReloaded: false, fullReload: true } as const
+
+        return hooks.runner('fileChanged').run(relativePath, absolutePath, reload, parent)
+      }
+
+      hooks.add('fileAdded', reloadChannels)
+      hooks.add('fileRemoved', reloadChannels)
     },
   }
 }

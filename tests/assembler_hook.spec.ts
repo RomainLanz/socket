@@ -17,10 +17,17 @@ function makeDevServer(appRoot: string) {
   return new DevServer(pathToFileURL(`${appRoot}/`), { scriptArgs: [], nodeArgs: [] })
 }
 
+/** A dev server that reports HMR mode, as under `node ace serve --hmr`, without starting the application. */
+class HmrDevServer extends DevServer {
+  override get mode(): 'hmr' {
+    return 'hmr'
+  }
+}
+
 /**
  * Runs a socket registry hook with Assembler's own index generator on an
  * application directory, writing the generated files there. Returns the
- * hooks the registry registered, such as fileChanged.
+ * hooks the registry registered, such as fileChanged, and the generator.
  */
 async function runRegistry(appRoot: string, run: RegistryHook = assemblerHook) {
   const indexGenerator = new IndexGenerator(appRoot, cliui({ mode: 'raw' }).logger)
@@ -28,7 +35,7 @@ async function runRegistry(appRoot: string, run: RegistryHook = assemblerHook) {
   run(makeDevServer(appRoot), hooks, indexGenerator)
   await indexGenerator.generate()
 
-  return hooks
+  return { hooks, indexGenerator }
 }
 
 /** Writes files into a directory, creating their parent directories. */
@@ -74,7 +81,7 @@ test.group('assembler hook', () => {
     cleanup(() => fs.rmSync(root, { recursive: true }))
     writeFiles(root, { 'app/channels/chat_channel.ts': channelSource('ChatChannel', 'chat') })
 
-    const hooks = await runRegistry(root, assemblerHook)
+    const { hooks } = await runRegistry(root, assemblerHook)
 
     assert.isTrue(fs.existsSync(path.join(root, '.adonisjs/client/socket.ts')))
     assert.isTrue(fs.existsSync(path.join(root, '.adonisjs/server/socket_channels.ts')))
@@ -198,7 +205,7 @@ test.group('assembler hook', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-assembler-'))
     cleanup(() => fs.rmSync(root, { recursive: true }))
     writeFiles(root, { 'app/channels/chat_channel.ts': channelSource('ChatChannel', 'chat') })
-    const hooks = await runRegistry(root)
+    const { hooks } = await runRegistry(root)
 
     writeFiles(root, { 'app/channels/news_channel.ts': channelSource('NewsChannel', 'news') })
     const newsPath = path.join(root, 'app/channels/news_channel.ts')
@@ -207,6 +214,69 @@ test.group('assembler hook', () => {
 
     const server = fs.readFileSync(path.join(root, '.adonisjs/server/socket_channels.ts'), 'utf8')
     assert.include(server, `import Channel1 from '#channels/news_channel'`)
+  })
+
+  test('reloads the HMR server when a channel file is added', async ({ assert, cleanup }) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-assembler-'))
+    cleanup(() => fs.rmSync(root, { recursive: true }))
+    writeFiles(root, { 'app/channels/chat_channel.ts': channelSource('ChatChannel', 'chat') })
+    const { hooks } = await runRegistry(root)
+    const reloads: string[] = []
+
+    hooks.add('fileChanged', (relativePath, _absolutePath, info) => {
+      if (info.fullReload) {
+        reloads.push(relativePath)
+      }
+    })
+
+    writeFiles(root, {
+      'app/channels/news_channel.ts': channelSource('NewsChannel', 'news'),
+      'app/models/user.ts': 'export default class User {}',
+    })
+
+    const hmrServer = new HmrDevServer(pathToFileURL(`${root}/`), { scriptArgs: [], nodeArgs: [] })
+    const added = hooks.runner('fileAdded')
+    await added.run('app/channels/news_channel.ts', path.join(root, 'app/channels/news_channel.ts'), hmrServer)
+    await added.run('app/models/user.ts', path.join(root, 'app/models/user.ts'), hmrServer)
+    // Outside HMR, the dev server already restarts for every added file.
+    await added.run(
+      'app/channels/news_channel.ts',
+      path.join(root, 'app/channels/news_channel.ts'),
+      makeDevServer(root),
+    )
+
+    assert.deepEqual(reloads, ['app/channels/news_channel.ts'])
+  })
+
+  test('reloads the HMR server without the removed channel when a channel file is removed', async ({
+    assert,
+    cleanup,
+  }) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-assembler-'))
+    cleanup(() => fs.rmSync(root, { recursive: true }))
+    writeFiles(root, {
+      'app/channels/chat_channel.ts': channelSource('ChatChannel', 'chat'),
+      'app/channels/room_channel.ts': channelSource('RoomChannel', 'room'),
+    })
+    const { hooks, indexGenerator } = await runRegistry(root)
+    const reloads: string[] = []
+
+    hooks.add('fileChanged', (relativePath, _absolutePath, info) => {
+      if (info.fullReload) {
+        reloads.push(relativePath)
+      }
+    })
+
+    const roomPath = path.join(root, 'app/channels/room_channel.ts')
+    fs.rmSync(roomPath)
+    // Assembler drops the file from its indexes before running the fileRemoved hooks.
+    await indexGenerator.removeFile(roomPath)
+    const hmrServer = new HmrDevServer(pathToFileURL(`${root}/`), { scriptArgs: [], nodeArgs: [] })
+    await hooks.runner('fileRemoved').run('app/channels/room_channel.ts', roomPath, hmrServer)
+
+    const server = fs.readFileSync(path.join(root, '.adonisjs/server/socket_channels.ts'), 'utf8')
+    assert.deepEqual(reloads, ['app/channels/room_channel.ts'])
+    assert.notInclude(server, 'room_channel')
   })
 
   test('generates a certain registry for the literal root pattern', async ({ assert }) => {
