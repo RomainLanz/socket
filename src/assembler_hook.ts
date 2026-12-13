@@ -41,10 +41,6 @@ function quote(value: string) {
   return `'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`
 }
 
-function generatedImportPath(importPath: string): string {
-  return importPath.replace(/\.ts$/, '')
-}
-
 function fail(filePath: string, message: string): never {
   throw new Error(`[socket] Cannot generate client types for ${filePath}: ${message}`)
 }
@@ -321,7 +317,7 @@ export function generateSocketRegistry(options: SocketAssemblerHookOptions = {})
           const diagnostics: string[] = []
 
           for (const filePath of Object.values(vfs.asList())) {
-            const importPath = generatedImportPath(helpers.toImportPath(filePath))
+            const importPath = helpers.toImportPath(filePath)
             const inspected = inspectChannel(filePath, importPath)
 
             if (typeof inspected === 'string') {
@@ -391,7 +387,7 @@ export function generateSocketRegistry(options: SocketAssemblerHookOptions = {})
         as(vfs, buffer, _config, helpers) {
           const filePaths = Object.values(vfs.asList())
           filePaths.forEach((filePath, index) => {
-            const importPath = generatedImportPath(helpers.toImportPath(filePath))
+            const importPath = helpers.toImportPath(filePath)
             buffer.writeLine(`import Channel${index} from ${quote(importPath)}`)
           })
 
