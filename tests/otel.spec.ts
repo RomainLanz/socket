@@ -16,6 +16,8 @@ import { BaseChannel } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
 import { onMessage } from '../src/decorators.js'
 import { SocketInstrumentation } from '../src/otel.js'
+import { RecordingLogger } from './helpers/logger.js'
+import { present } from './helpers/present.js'
 import { getFinishedSpans, resetSpans, setupTracing } from './helpers/setup_tracing.js'
 import { SocketService } from './helpers/socket_service.js'
 
@@ -89,13 +91,6 @@ async function sendAndWaitForAck(
   })
 }
 
-function makeLogger() {
-  return {
-    warn() {},
-    info() {},
-  } as any
-}
-
 test.group('socket instrumentation', (group) => {
   group.each.setup(() => {
     setupTracing()
@@ -126,7 +121,7 @@ test.group('socket instrumentation', (group) => {
     instrumentation.setMeterProvider(meterProvider)
     const httpServer = createServer()
     const socket = new SocketService()
-    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: new RecordingLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -171,9 +166,9 @@ test.group('socket instrumentation', (group) => {
     const socket = new SocketService()
     const router = new ChannelRouter()
     const disconnected = Promise.withResolvers<void>()
-    router.register(SlowChannel as any)
+    router.register(SlowChannel)
     socket.on('disconnect', () => disconnected.resolve())
-    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: new RecordingLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -196,7 +191,7 @@ test.group('socket instrumentation', (group) => {
           ?.dataPoints.reduce((total, point) => total + (point.value as number), 0) ?? 0
 
       assert.equal(activeSubscriptions, 0)
-      const disconnectSpan = getFinishedSpans().find((span) => span.name === 'socket disconnect')
+      const disconnectSpan = present(getFinishedSpans().find((span) => span.name === 'socket disconnect'))
       assert.equal(disconnectSpan?.attributes['socket.disconnect.subscriptions'], 0)
     } finally {
       releaseJoin.resolve()
@@ -233,8 +228,8 @@ test.group('socket instrumentation', (group) => {
     const httpServer = createServer()
     const socket = new SocketService()
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
-    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
+    router.register(ChatChannel)
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: new RecordingLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -246,7 +241,7 @@ test.group('socket instrumentation', (group) => {
         event: 'chat:send',
       })
 
-      const operationSpan = getFinishedSpans().find((span) => span.name === 'socket message chat/general')
+      const operationSpan = present(getFinishedSpans().find((span) => span.name === 'socket message chat/general'))
       assert.equal(activeSpanId, operationSpan?.spanContext().spanId)
     } finally {
       instrumentation.disable()
@@ -273,9 +268,9 @@ test.group('socket instrumentation', (group) => {
     const httpServer = createServer()
     const socket = new SocketService()
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
+    router.register(ChatChannel)
 
-    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: new RecordingLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -295,28 +290,24 @@ test.group('socket instrumentation', (group) => {
       socket.to('chat/general').emit('chat:notice', { body: 'server' })
 
       const spans = getFinishedSpans()
-      const connectSpan = spans.find((span) => span.name === 'socket connect')
-      const subscribeSpan = spans.find((span) => span.name === 'socket subscribe chat/general')
-      const messageSpan = spans.find((span) => span.name === 'socket message chat/general')
-      const broadcastSpan = spans.find((span) => span.name === 'socket broadcast channel')
+      const connectSpan = present(spans.find((span) => span.name === 'socket connect'))
+      const subscribeSpan = present(spans.find((span) => span.name === 'socket subscribe chat/general'))
+      const messageSpan = present(spans.find((span) => span.name === 'socket message chat/general'))
+      const broadcastSpan = present(spans.find((span) => span.name === 'socket broadcast channel'))
 
-      assert.isDefined(connectSpan)
-      assert.equal(connectSpan!.kind, SpanKind.SERVER)
-      assert.equal(connectSpan!.attributes['network.transport'], 'websocket')
+      assert.equal(connectSpan.kind, SpanKind.SERVER)
+      assert.equal(connectSpan.attributes['network.transport'], 'websocket')
 
-      assert.isDefined(subscribeSpan)
-      assert.equal(subscribeSpan!.status.code, SpanStatusCode.OK)
-      assert.equal(subscribeSpan!.attributes['messaging.destination.name'], 'chat/general')
-      assert.equal(subscribeSpan!.attributes['socket.subscription.created'], true)
+      assert.equal(subscribeSpan.status.code, SpanStatusCode.OK)
+      assert.equal(subscribeSpan.attributes['messaging.destination.name'], 'chat/general')
+      assert.equal(subscribeSpan.attributes['socket.subscription.created'], true)
 
-      assert.isDefined(messageSpan)
-      assert.equal(messageSpan!.status.code, SpanStatusCode.OK)
-      assert.equal(messageSpan!.attributes['messaging.event.name'], 'chat:send')
+      assert.equal(messageSpan.status.code, SpanStatusCode.OK)
+      assert.equal(messageSpan.attributes['messaging.event.name'], 'chat:send')
 
-      assert.isDefined(broadcastSpan)
-      assert.equal(broadcastSpan!.kind, SpanKind.PRODUCER)
-      assert.equal(broadcastSpan!.attributes['socket.broadcast.target'], 'channel')
-      assert.equal(broadcastSpan!.attributes['socket.broadcast.delivered'], 1)
+      assert.equal(broadcastSpan.kind, SpanKind.PRODUCER)
+      assert.equal(broadcastSpan.attributes['socket.broadcast.target'], 'channel')
+      assert.equal(broadcastSpan.attributes['socket.broadcast.delivered'], 1)
     } finally {
       instrumentation.disable()
       client.close()
@@ -337,9 +328,9 @@ test.group('socket instrumentation', (group) => {
     const httpServer = createServer()
     const socket = new SocketService()
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
+    router.register(ChatChannel)
 
-    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: new RecordingLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 
@@ -350,11 +341,10 @@ test.group('socket instrumentation', (group) => {
         event: 'chat:send',
       })
 
-      const messageSpan = getFinishedSpans().find((span) => span.name === 'socket message chat/general')
+      const messageSpan = present(getFinishedSpans().find((span) => span.name === 'socket message chat/general'))
 
-      assert.isDefined(messageSpan)
-      assert.equal(messageSpan!.status.code, SpanStatusCode.ERROR)
-      assert.equal(messageSpan!.status.message, 'Not subscribed')
+      assert.equal(messageSpan.status.code, SpanStatusCode.ERROR)
+      assert.equal(messageSpan.status.message, 'Not subscribed')
     } finally {
       instrumentation.disable()
       client.close()

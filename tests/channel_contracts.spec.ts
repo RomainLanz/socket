@@ -1,8 +1,10 @@
 import { test } from '@japa/runner'
 import { BaseChannel } from '../src/base_channel.js'
-import { Channel, type ChannelTransport } from '../src/client/channel.js'
+import { Channel } from '../src/client/channel.js'
 import { Socket } from '../src/client/socket.js'
+import { ClientSocketSession } from '../src/client/socket_session.js'
 import { getDecoratedChannelHandlers, onMessage } from '../src/decorators.js'
+import { makeAuthenticatedSocket } from './helpers/authenticated_socket.js'
 import type {
   ChannelAck,
   ChannelBroadcastPayload,
@@ -256,7 +258,7 @@ void [assertClientTypes, assertUntypedClient, assertCorrelatedPatternTypes]
 
 test.group('channel contracts', () => {
   test('dispatches decorated handlers and returns their acknowledgement', async ({ assert }) => {
-    const result = await new ChatChannel().$handleMessage({} as AuthenticatedSocket, 'chat:send', {
+    const result = await new ChatChannel().$handleMessage(makeAuthenticatedSocket(), 'chat:send', {
       body: 'Hello',
     })
 
@@ -265,7 +267,7 @@ test.group('channel contracts', () => {
 
   test('rejects unknown channel events', async ({ assert }) => {
     await assert.rejects(
-      () => new ChatChannel().$handleMessage({} as AuthenticatedSocket, 'chat:unknown', undefined),
+      () => new ChatChannel().$handleMessage(makeAuthenticatedSocket(), 'chat:unknown', undefined),
       'Unknown channel event: chat:unknown',
     )
   })
@@ -278,7 +280,7 @@ test.group('channel contracts', () => {
 
     for (const event of ['valueOf', 'constructor', 'toString', 'hasOwnProperty', '__proto__']) {
       await assert.rejects(
-        () => new SecretChannel().$handleMessage({} as AuthenticatedSocket, event, undefined),
+        () => new SecretChannel().$handleMessage(makeAuthenticatedSocket(), event, undefined),
         `Unknown channel event: ${event}`,
       )
     }
@@ -294,7 +296,7 @@ test.group('channel contracts', () => {
       }
     }
 
-    const result = await new NamedChannel().$handleMessage({} as AuthenticatedSocket, 'toString', undefined)
+    const result = await new NamedChannel().$handleMessage(makeAuthenticatedSocket(), 'toString', undefined)
 
     assert.equal(result, 'described')
   })
@@ -333,11 +335,12 @@ test.group('channel contracts', () => {
     }
 
     const channel = new ChildChannel()
-    const socket = {} as AuthenticatedSocket
+    const socket = makeAuthenticatedSocket()
+    const inherited = await channel.$handleMessage(socket, 'inherited', undefined)
+    const overridden = await channel.$handleMessage(socket, 'overridden', undefined)
+    const redefined = await channel.$handleMessage(socket, 'redefined', undefined)
 
-    assert.equal(await channel.$handleMessage(socket, 'inherited', undefined), 'parent')
-    assert.equal(await channel.$handleMessage(socket, 'overridden', undefined), 'child')
-    assert.equal(await channel.$handleMessage(socket, 'redefined', undefined), 'child')
+    assert.deepEqual([inherited, overridden, redefined], ['parent', 'child', 'child'])
 
     const handlers = getDecoratedChannelHandlers(channel)
     assert.sameMembers(Object.keys(handlers), ['inherited', 'overridden', 'redefined'])
@@ -361,7 +364,8 @@ test.group('channel contracts', () => {
   })
 
   test('constructs an internal channel with an explicit contract', ({ assert }) => {
-    const channel = new Channel<ChannelContractFor<AppSocket, 'chat/:roomId'>>('chat/general', {} as ChannelTransport)
+    const session = new ClientSocketSession({ buildUrl: () => 'ws://127.0.0.1/socket' })
+    const channel = new Channel<ChannelContractFor<AppSocket, 'chat/:roomId'>>('chat/general', session)
     assert.equal(channel.name, 'chat/general')
   })
 })

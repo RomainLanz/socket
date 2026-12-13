@@ -12,7 +12,7 @@ test.group('PendingWork', () => {
     work.track(second.promise)
     let settled = false
 
-    const waiting = work.settled()!.then(() => {
+    const waiting = work.settled()?.then(() => {
       settled = true
     })
 
@@ -21,6 +21,7 @@ test.group('PendingWork', () => {
 
     second.resolve()
     await waiting
+    assert.isTrue(settled)
     assert.isNull(work.settled())
   })
 })

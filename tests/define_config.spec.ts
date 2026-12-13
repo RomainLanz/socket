@@ -20,9 +20,7 @@ test.group('defineConfig', () => {
 
   test('should not set transport defaults', ({ assert }) => {
     const config = defineConfig({
-      transport: {
-        driver: () => null as any,
-      } as any,
+      transport: { driver: memory() },
     })
 
     assert.isUndefined(config.transport?.channel)
@@ -30,10 +28,7 @@ test.group('defineConfig', () => {
 
   test('should not override explicit transport channel', ({ assert }) => {
     const config = defineConfig({
-      transport: {
-        driver: () => null as any,
-        channel: 'custom',
-      } as any,
+      transport: { driver: memory(), channel: 'custom' },
     })
 
     assert.equal(config.transport?.channel, 'custom')
@@ -49,26 +44,17 @@ test.group('defineConfig', () => {
 
   test('should parse transport presence timeout at the socket bus boundary', async ({ assert }) => {
     const { SocketBus } = await import('../src/socket_bus.js')
-    let bus: InstanceType<typeof SocketBus>
 
-    assert.doesNotThrow(() => {
-      bus = new SocketBus(
-        {
-          driver: memory(),
-          presenceTimeout: '100ms',
-        },
-        {
-          channel() {},
-          broadcast() {},
-          presenceSockets() {
-            return []
-          },
-        },
-      )
-    })
+    const bus = new SocketBus(
+      { driver: memory(), presenceTimeout: '100ms' },
+      { channel() {}, broadcast() {}, presenceSockets: () => [] },
+    )
 
-    await bus!.start()
-    await bus!.close()
+    await bus.start()
+    const sockets = await bus.fetchPresenceSockets('chat')
+    await bus.close()
+
+    assert.deepEqual(sockets, [])
   })
 
   test('should validate transport presence timeout at the socket bus boundary', async ({ assert }) => {
@@ -99,12 +85,14 @@ test.group('defineConfig', () => {
 
     const authenticate = authenticateWithAdonisAuth<typeof user>()
     const httpContext = makeHttpContext()
-    Reflect.set(httpContext, 'auth', {
-      authenticateUsing() {
-        authenticated = true
-      },
-      getUserOrFail() {
-        return user
+    Object.assign(httpContext, {
+      auth: {
+        authenticateUsing() {
+          authenticated = true
+        },
+        getUserOrFail() {
+          return user
+        },
       },
     })
 

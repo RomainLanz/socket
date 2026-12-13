@@ -3,6 +3,7 @@ import { BaseChannel } from '../src/base_channel.js'
 import { ChannelPattern } from '../src/channel_pattern.js'
 import { ChannelRouter } from '../src/channel_router.js'
 import { defineChannelMiddleware } from '../src/define_channel_middleware.js'
+import { makeAuthenticatedSocket } from './helpers/authenticated_socket.js'
 
 test.group('channel router', () => {
   test('channel patterns match channel names and extract params', ({ assert }) => {
@@ -50,8 +51,8 @@ test.group('channel router', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(RoomChannel as any)
-    router.register(GeneralChannel as any)
+    router.register(RoomChannel)
+    router.register(GeneralChannel)
 
     const matched = router.match('chat/general')
 
@@ -66,7 +67,7 @@ test.group('channel router', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(FilesChannel as any)
+    router.register(FilesChannel)
 
     assert.deepEqual(router.match('files/images/ada%20lovelace.png')?.params, {
       '*': 'images/ada lovelace.png',
@@ -83,8 +84,8 @@ test.group('channel router', () => {
     }
 
     const router = new ChannelRouter()
-    router.register(FirstChannel as any)
-    router.register(SecondChannel as any)
+    router.register(FirstChannel)
+    router.register(SecondChannel)
 
     const matched = router.match('chat/general')
 
@@ -105,15 +106,15 @@ test.group('channel router', () => {
     }
 
     const router = new ChannelRouter((Channel) => new Channel(dependency))
-    router.register(InjectedChannel as any)
+    router.register(InjectedChannel)
 
-    const result = await router.authorize({} as any, 'injected')
+    const result = await router.authorize(makeAuthenticatedSocket(), 'injected')
 
-    assert.isTrue(result.success)
-
-    if (result.success) {
-      assert.strictEqual((result.instance as InjectedChannel).injectedDependency, dependency)
+    if (!result.success || !(result.instance instanceof InjectedChannel)) {
+      throw new Error('Expected the router to build an InjectedChannel')
     }
+
+    assert.strictEqual(result.instance.injectedDependency, dependency)
   })
 
   test('allows each middleware to advance the chain only once', async ({ assert }) => {
@@ -140,7 +141,7 @@ test.group('channel router', () => {
     const router = new ChannelRouter()
     router.register(GuardedChannel)
 
-    const result = await router.authorize({} as any, 'guarded')
+    const result = await router.authorize(makeAuthenticatedSocket(), 'guarded')
 
     assert.isFalse(result.success)
     assert.deepEqual(calls, ['first', 'second'])
@@ -162,7 +163,7 @@ test.group('channel router', () => {
     const router = new ChannelRouter()
     router.register(SilentChannel)
 
-    const result = await router.authorize({} as any, 'silent')
+    const result = await router.authorize(makeAuthenticatedSocket(), 'silent')
 
     assert.isFalse(result.success)
     assert.equal(constructed, 0)
@@ -191,7 +192,7 @@ test.group('channel router', () => {
     const router = new ChannelRouter()
     router.register(RoleChannel)
 
-    const result = await router.authorize({} as any, 'role')
+    const result = await router.authorize(makeAuthenticatedSocket(), 'role')
 
     assert.isTrue(result.success)
     assert.deepEqual(calls, ['admin'])

@@ -48,18 +48,9 @@ test.group('socket fake', () => {
 
     socket.broadcast('maintenance', { active: true })
 
-    assert.instanceOf(
-      capture(() => fake.assertBroadcasted('deploy:started')),
-      AssertionError,
-    )
-    assert.instanceOf(
-      capture(() => fake.assertNotBroadcasted('maintenance', { data: { active: true } })),
-      AssertionError,
-    )
-    assert.instanceOf(
-      capture(() => fake.assertCount(0)),
-      AssertionError,
-    )
+    assert.throws(() => fake.assertBroadcasted('deploy:started'), AssertionError)
+    assert.throws(() => fake.assertNotBroadcasted('maintenance', { data: { active: true } }), AssertionError)
+    assert.throws(() => fake.assertCount(0), AssertionError)
   })
 
   test('restores the real socket service', async ({ assert }) => {
@@ -102,13 +93,3 @@ test.group('socket fake', () => {
     ])
   })
 })
-
-function capture(callback: () => void): unknown {
-  try {
-    callback()
-
-    return null
-  } catch (error) {
-    return error
-  }
-}

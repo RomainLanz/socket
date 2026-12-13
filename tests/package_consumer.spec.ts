@@ -134,9 +134,9 @@ export function readConnection(connection: AuthenticatedSocket['raw']['connectio
     )
     await execFileAsync(process.execPath, ['consumer.js'], { cwd: completeConsumer })
 
-    const packageJson = JSON.parse(
-      await readFile(join(completeConsumer, 'node_modules', '@rlanz', 'socket', 'package.json'), 'utf8'),
-    )
+    const packageJsonPath = join(completeConsumer, 'node_modules', '@rlanz', 'socket', 'package.json')
+    const packageJsonText = await readFile(packageJsonPath, 'utf8')
+    const packageJson = JSON.parse(packageJsonText)
 
     assert.equal(packageJson.packageManager, 'yarn@4.18.0')
     assert.notProperty(packageJson.peerDependencies, '@opentelemetry/core')

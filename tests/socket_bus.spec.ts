@@ -2,41 +2,39 @@ import { Bus } from '@boringnode/bus'
 import { memory } from '@boringnode/bus/transports/memory'
 import { test } from '@japa/runner'
 import { PRESENCE_DATA_KEY } from '../src/presence_manager.js'
-import { SocketBus } from '../src/socket_bus.js'
-import { DEFAULT_RETRY_QUEUE_MAX_SIZE } from '../src/socket_bus.js'
+import { DEFAULT_RETRY_QUEUE_MAX_SIZE, SocketBus } from '../src/socket_bus.js'
+import { present } from './helpers/present.js'
+import type { Serializable, Transport } from '@boringnode/bus/types/core'
 
-/** Transport double whose publications fail until `available` is set. */
-function makeFlakyTransport() {
-  const state = {
-    available: false,
-    delivered: [] as unknown[],
-    reconnect: undefined as (() => Promise<void> | void) | undefined,
+/**
+ * Transport double whose publications fail until `available` is set. It records
+ * the event name of each delivered message.
+ */
+class FlakyTransport implements Transport {
+  available = false
+  events: unknown[] = []
+  reconnect?: () => Promise<void> | void
+
+  setId() {
+    return this
   }
 
-  const driver = () => {
-    const transport = {
-      setId() {
-        return transport
-      },
-      onReconnect(callback: () => Promise<void> | void) {
-        state.reconnect = callback
-      },
-      async publish(_channel: string, message: unknown) {
-        if (!state.available) {
-          throw new Error('transport unavailable')
-        }
+  onReconnect(callback: () => Promise<void> | void) {
+    this.reconnect = callback
+  }
 
-        state.delivered.push(message)
-      },
-      async subscribe() {},
-      async unsubscribe() {},
-      async disconnect() {},
+  async publish(_channel: string, message: Serializable) {
+    if (!this.available) {
+      throw new Error('transport unavailable')
     }
 
-    return transport
+    const isObject = typeof message === 'object' && message !== null && !Array.isArray(message)
+    this.events.push(isObject ? message.event : undefined)
   }
 
-  return { state, driver: driver as any }
+  async subscribe() {}
+  async unsubscribe() {}
+  async disconnect() {}
 }
 
 test.group('SocketBus', () => {
@@ -67,35 +65,10 @@ test.group('SocketBus', () => {
       { case: 'maxSize undefined', retryQueue: { maxSize: undefined } },
     ])
     .run(async ({ assert }, { retryQueue }) => {
-      let reconnect: (() => Promise<void> | void) | undefined
-      let transportAvailable = false
-      const delivered: unknown[] = []
-
-      const driver = () => {
-        const transport = {
-          setId() {
-            return transport
-          },
-          onReconnect(callback: () => Promise<void> | void) {
-            reconnect = callback
-          },
-          async publish(_channel: string, message: unknown) {
-            if (!transportAvailable) {
-              throw new Error('transport unavailable')
-            }
-
-            delivered.push(message)
-          },
-          async subscribe() {},
-          async unsubscribe() {},
-          async disconnect() {},
-        }
-
-        return transport
-      }
+      const transport = new FlakyTransport()
 
       const bus = new SocketBus(
-        { driver: driver as any, retryQueue },
+        { driver: () => transport, retryQueue },
         { channel() {}, broadcast() {}, presenceSockets: () => [] },
       )
 
@@ -105,46 +78,21 @@ test.group('SocketBus', () => {
 
       await new Promise<void>((resolve) => setImmediate(resolve))
 
-      transportAvailable = true
-      await reconnect?.()
+      transport.available = true
+      await transport.reconnect?.()
 
-      assert.lengthOf(delivered, DEFAULT_RETRY_QUEUE_MAX_SIZE)
-      assert.equal((delivered[0] as any).event, 'event:1')
-      assert.equal((delivered[DEFAULT_RETRY_QUEUE_MAX_SIZE - 1] as any).event, `event:${DEFAULT_RETRY_QUEUE_MAX_SIZE}`)
+      assert.lengthOf(transport.events, DEFAULT_RETRY_QUEUE_MAX_SIZE)
+      assert.equal(transport.events[0], 'event:1')
+      assert.equal(transport.events.at(-1), `event:${DEFAULT_RETRY_QUEUE_MAX_SIZE}`)
 
       await bus.close()
     })
 
   test('passes an explicit retry queue limit to the transport bus', async ({ assert }) => {
-    let reconnect: (() => Promise<void> | void) | undefined
-    let transportAvailable = false
-    const delivered: unknown[] = []
-
-    const driver = () => {
-      const transport = {
-        setId() {
-          return transport
-        },
-        onReconnect(callback: () => Promise<void> | void) {
-          reconnect = callback
-        },
-        async publish(_channel: string, message: unknown) {
-          if (!transportAvailable) {
-            throw new Error('transport unavailable')
-          }
-
-          delivered.push(message)
-        },
-        async subscribe() {},
-        async unsubscribe() {},
-        async disconnect() {},
-      }
-
-      return transport
-    }
+    const transport = new FlakyTransport()
 
     const bus = new SocketBus(
-      { driver: driver as any, retryQueue: { maxSize: 2 } },
+      { driver: () => transport, retryQueue: { maxSize: 2 } },
       { channel() {}, broadcast() {}, presenceSockets: () => [] },
     )
 
@@ -153,22 +101,19 @@ test.group('SocketBus', () => {
     bus.publishBroadcast('third', null)
     await new Promise<void>((resolve) => setImmediate(resolve))
 
-    transportAvailable = true
-    await reconnect?.()
+    transport.available = true
+    await transport.reconnect?.()
 
-    assert.deepEqual(
-      delivered.map((message) => (message as any).event),
-      ['second', 'third'],
-    )
+    assert.deepEqual(transport.events, ['second', 'third'])
 
     await bus.close()
   })
 
   test('keeps queued publications when a duplicate reaches a full queue', async ({ assert }) => {
-    const { state, driver } = makeFlakyTransport()
+    const transport = new FlakyTransport()
 
     const bus = new SocketBus(
-      { driver, retryQueue: { maxSize: 2 } },
+      { driver: () => transport, retryQueue: { maxSize: 2 } },
       { channel() {}, broadcast() {}, presenceSockets: () => [] },
     )
 
@@ -177,13 +122,10 @@ test.group('SocketBus', () => {
     bus.publishBroadcast('second', null)
     await new Promise<void>((resolve) => setImmediate(resolve))
 
-    state.available = true
-    await state.reconnect?.()
+    transport.available = true
+    await transport.reconnect?.()
 
-    assert.deepEqual(
-      state.delivered.map((message) => (message as any).event),
-      ['first', 'second'],
-    )
+    assert.deepEqual(transport.events, ['first', 'second'])
 
     await bus.close()
   })
@@ -197,10 +139,10 @@ test.group('SocketBus', () => {
       { case: "'0s'", retryInterval: '0s' },
     ])
     .run(async ({ assert, cleanup }, { retryInterval }) => {
-      const { state, driver } = makeFlakyTransport()
+      const transport = new FlakyTransport()
 
       const bus = new SocketBus(
-        { driver, retryQueue: { retryInterval } },
+        { driver: () => transport, retryQueue: { retryInterval } },
         { channel() {}, broadcast() {}, presenceSockets: () => [] },
       )
 
@@ -208,17 +150,14 @@ test.group('SocketBus', () => {
 
       bus.publishBroadcast('queued', null)
       await new Promise<void>((resolve) => setImmediate(resolve))
-      state.available = true
+      transport.available = true
       await new Promise((resolve) => setTimeout(resolve, 1500))
 
-      assert.deepEqual(state.delivered, [])
+      assert.deepEqual(transport.events, [])
 
       // Like the Redis transport's `ready` event once Redis is back.
-      await state.reconnect?.()
-      assert.deepEqual(
-        state.delivered.map((message) => (message as any).event),
-        ['queued'],
-      )
+      await transport.reconnect?.()
+      assert.deepEqual(transport.events, ['queued'])
     })
     .timeout(5000)
 
@@ -260,7 +199,7 @@ test.group('SocketBus', () => {
       event: 'message',
       data: null,
       except: [],
-    } as any)
+    })
     await new Promise((resolve) => setTimeout(resolve, 10))
 
     assert.equal(received, 0)
@@ -290,7 +229,8 @@ test.group('SocketBus', () => {
     await responder.start()
     await requester.start()
 
-    assert.deepEqual(await requester.fetchPresenceSockets('chat'), [])
+    const sockets = await requester.fetchPresenceSockets('chat')
+    assert.deepEqual(sockets, [])
   })
 
   test('restores presence dates and custom fields', async ({ assert, cleanup }) => {
@@ -331,11 +271,11 @@ test.group('SocketBus', () => {
     await requester.start()
 
     const sockets = await requester.fetchPresenceSockets('chat')
-    const user = sockets[0].data[PRESENCE_DATA_KEY]?.chat
+    const user = present(sockets[0].data[PRESENCE_DATA_KEY]?.chat)
 
-    assert.instanceOf(user?.joinedAt, Date)
-    assert.equal(user?.joinedAt.toISOString(), '2026-07-31T12:00:00.000Z')
-    assert.equal(user?.role, 'admin')
-    assert.notProperty(user!, 'name')
+    assert.instanceOf(user.joinedAt, Date)
+    assert.equal(user.joinedAt.toISOString(), '2026-07-31T12:00:00.000Z')
+    assert.equal(user.role, 'admin')
+    assert.notProperty(user, 'name')
   })
 })

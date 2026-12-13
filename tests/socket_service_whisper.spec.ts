@@ -4,6 +4,8 @@ import { test } from '@japa/runner'
 import { WebSocket } from 'ws'
 import { BaseChannel } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
+import { RecordingLogger } from './helpers/logger.js'
+import { present } from './helpers/present.js'
 import { SocketService } from './helpers/socket_service.js'
 
 async function listen(httpServer: HttpServer): Promise<number> {
@@ -128,16 +130,6 @@ async function sendAndWaitForAck(
   })
 }
 
-function makeLogger() {
-  return {
-    warnings: [] as unknown[][],
-    warn(...args: unknown[]) {
-      this.warnings.push(args)
-    },
-    info() {},
-  } as any
-}
-
 test.group('socket service whispers', () => {
   test('relays client whispers to other subscribed channel members only', async ({ assert }) => {
     class ChatChannel extends BaseChannel {
@@ -147,9 +139,9 @@ test.group('socket service whispers', () => {
     const httpServer = createServer()
     const socket = new SocketService()
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
+    router.register(ChatChannel)
 
-    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: new RecordingLogger() })
     const port = await listen(httpServer)
     const sender = await connectClient(port)
     const peer = await connectClient(port)
@@ -163,24 +155,10 @@ test.group('socket service whispers', () => {
     listenForEvents(outsider, 'client:typing', outsiderReceived)
 
     try {
-      assert.equal(
-        (
-          await sendAndWaitForAck(sender, {
-            type: 'subscribe',
-            channel: 'chat/general',
-          })
-        ).ok,
-        true,
-      )
-      assert.equal(
-        (
-          await sendAndWaitForAck(peer, {
-            type: 'subscribe',
-            channel: 'chat/general',
-          })
-        ).ok,
-        true,
-      )
+      const senderSubscribed = await sendAndWaitForAck(sender, { type: 'subscribe', channel: 'chat/general' })
+      assert.equal(senderSubscribed.ok, true)
+      const peerSubscribed = await sendAndWaitForAck(peer, { type: 'subscribe', channel: 'chat/general' })
+      assert.equal(peerSubscribed.ok, true)
 
       const whisperAck = await sendAndWaitForAck(sender, {
         type: 'whisper',
@@ -214,7 +192,7 @@ test.group('socket service whispers', () => {
     const socket = new SocketService()
     const router = new ChannelRouter()
     const connectedSocketIds: string[] = []
-    router.register(ChatChannel as any)
+    router.register(ChatChannel)
 
     socket.on('connect', ({ socket: connectedSocket }) => {
       connectedSocketIds.push(connectedSocket.id)
@@ -224,7 +202,7 @@ test.group('socket service whispers', () => {
       httpServer,
       config: { websocket: { maxBufferedAmount: 1024 } },
       channelRouter: router,
-      logger: makeLogger(),
+      logger: new RecordingLogger(),
     })
     const port = await listen(httpServer)
     const sender = await connectClient(port)
@@ -236,27 +214,13 @@ test.group('socket service whispers', () => {
     listenForEvents(peer, 'client:typing', peerReceived)
 
     try {
-      assert.equal(
-        (
-          await sendAndWaitForAck(sender, {
-            type: 'subscribe',
-            channel: 'chat/general',
-          })
-        ).ok,
-        true,
-      )
-      assert.equal(
-        (
-          await sendAndWaitForAck(peer, {
-            type: 'subscribe',
-            channel: 'chat/general',
-          })
-        ).ok,
-        true,
-      )
+      const senderSubscribed = await sendAndWaitForAck(sender, { type: 'subscribe', channel: 'chat/general' })
+      assert.equal(senderSubscribed.ok, true)
+      const peerSubscribed = await sendAndWaitForAck(peer, { type: 'subscribe', channel: 'chat/general' })
+      assert.equal(peerSubscribed.ok, true)
       await waitFor(() => connectedSocketIds.length === 2)
 
-      setBufferedAmount(socket.getSocket(connectedSocketIds[1])!.raw.connection, 1025)
+      setBufferedAmount(present(socket.getSocket(connectedSocketIds[1])).raw.connection, 1025)
       const peerClose = waitForClose(peer)
 
       const whisperAck = await sendAndWaitForAck(sender, {
@@ -290,9 +254,9 @@ test.group('socket service whispers', () => {
     const httpServer = createServer()
     const socket = new SocketService()
     const router = new ChannelRouter()
-    router.register(ChatChannel as any)
+    router.register(ChatChannel)
 
-    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: router, logger: new RecordingLogger() })
     const port = await listen(httpServer)
     const client = await connectClient(port)
 

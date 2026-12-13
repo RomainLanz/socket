@@ -3,6 +3,7 @@ import { HealthChecks } from '@adonisjs/core/health'
 import { test } from '@japa/runner'
 import { ChannelRouter } from '../src/channel_router.js'
 import { SocketHealthCheck } from '../src/health_check.js'
+import { RecordingLogger } from './helpers/logger.js'
 import { SocketService } from './helpers/socket_service.js'
 
 async function closeHttpServer(httpServer: ReturnType<typeof createServer>): Promise<void> {
@@ -19,13 +20,6 @@ async function closeHttpServer(httpServer: ReturnType<typeof createServer>): Pro
       }
     })
   })
-}
-
-function makeLogger() {
-  return {
-    warn() {},
-    info() {},
-  } as any
 }
 
 test.group('socket health check', () => {
@@ -47,7 +41,7 @@ test.group('socket health check', () => {
     const httpServer = createServer()
     const socket = new SocketService()
 
-    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: new RecordingLogger() })
 
     try {
       const result = await new SocketHealthCheck(socket).run()
@@ -76,7 +70,7 @@ test.group('socket health check', () => {
     assert.equal(unhealthyReport.status, 'error')
 
     const httpServer = createServer()
-    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: new RecordingLogger() })
 
     try {
       const healthyReport = await healthChecks.run()
@@ -94,7 +88,7 @@ test.group('socket health check', () => {
     const httpServer = createServer()
     const socket = new SocketService()
 
-    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: makeLogger() })
+    await socket.boot({ httpServer, config: {}, channelRouter: new ChannelRouter(), logger: new RecordingLogger() })
     await socket.close()
 
     try {

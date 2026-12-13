@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import { PRESENCE_DATA_KEY, type PresenceSocket } from '../src/presence_manager.js'
 import { PresenceSocketFrame } from '../src/presence_socket_frame.js'
+import { present } from './helpers/present.js'
 
 test.group('PresenceSocketFrame', () => {
   test('serializes and restores presence dates and custom fields without requiring name', ({ assert }) => {
@@ -32,11 +33,11 @@ test.group('PresenceSocketFrame', () => {
     })
 
     const restored = PresenceSocketFrame.fromTransport(transport)?.toSocket()
-    const user = restored?.data[PRESENCE_DATA_KEY]?.chat
-    assert.instanceOf(user?.joinedAt, Date)
-    assert.equal(user?.joinedAt.toISOString(), '2026-07-31T12:00:00.000Z')
-    assert.equal(user?.role, 'admin')
-    assert.notProperty(user!, 'name')
+    const user = present(restored?.data[PRESENCE_DATA_KEY]?.chat)
+    assert.instanceOf(user.joinedAt, Date)
+    assert.equal(user.joinedAt.toISOString(), '2026-07-31T12:00:00.000Z')
+    assert.equal(user.role, 'admin')
+    assert.notProperty(user, 'name')
   })
 
   test('rejects malformed presence transport', ({ assert }) => {
