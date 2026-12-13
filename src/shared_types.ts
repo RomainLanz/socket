@@ -42,6 +42,11 @@ export type ClientProtocolMessage =
   | { id?: string; type: 'ping' }
 
 /**
+ * Client messages the server acknowledges. A ping is answered by a pong.
+ */
+export type ClientRequestMessage = Exclude<ClientProtocolMessage, { type: 'ping' }>
+
+/**
  * Server-to-client JSON protocol messages.
  */
 export type ServerProtocolMessage =

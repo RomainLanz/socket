@@ -13,6 +13,8 @@ export type {
   EventHandler,
   ChannelMessage,
   ChannelAck,
+  ClientProtocolMessage,
+  ClientRequestMessage,
   ChannelPattern,
   ChannelParameters,
   ChannelCallArgs,

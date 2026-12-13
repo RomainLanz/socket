@@ -2,6 +2,7 @@ import { BindableChannelPattern } from '../bindable_channel_pattern.js'
 import { callClientHandler } from './callback.js'
 import { Channel } from './channel.js'
 import { ClientSocketSession } from './socket_session.js'
+import type { ChannelAck, ClientProtocolMessage, ClientRequestMessage } from '../shared_types.js'
 import type {
   SocketOptions,
   ConnectionState,
@@ -143,12 +144,12 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
     this.#session.off(event, handler)
   }
 
-  send(message: Record<string, unknown>): void {
+  send(message: ClientProtocolMessage): void {
     this.#session.send(message)
   }
 
-  sendRequest<T = unknown>(message: Record<string, unknown>, timeout = 5000): Promise<T> {
-    return this.#session.sendRequest<T>(message, timeout)
+  sendRequest(message: ClientRequestMessage, timeout = 5000): Promise<ChannelAck> {
+    return this.#session.sendRequest(message, timeout)
   }
 
   #buildUrl(): string {

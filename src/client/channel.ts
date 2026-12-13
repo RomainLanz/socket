@@ -8,7 +8,6 @@ import type {
   PresenceUser,
   EventHandler,
   ChannelMessage,
-  ChannelAck,
   ChannelContract,
 } from './types.js'
 
@@ -597,7 +596,7 @@ export class Channel<Contract> {
       data,
     }
 
-    const response = await this.#transport.sendRequest<ChannelAck>({
+    const response = await this.#transport.sendRequest({
       type: 'message',
       ...payload,
     })

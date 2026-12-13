@@ -1,6 +1,6 @@
 import { test } from '@japa/runner'
 import { Channel, type ChannelTransport } from '../src/client/channel.js'
-import type { ChannelContract, EventHandler } from '../src/client/types.js'
+import type { ChannelAck, ChannelContract, EventHandler } from '../src/client/types.js'
 
 class FakeTransport implements ChannelTransport {
   connected = true
@@ -18,8 +18,8 @@ class FakeTransport implements ChannelTransport {
 
   send(): void {}
 
-  async sendRequest<T = unknown>(): Promise<T> {
-    return { ok: true } as T
+  async sendRequest(): Promise<ChannelAck> {
+    return { ok: true }
   }
 
   request: ChannelTransport['request'] = (_message, _timeout, resolve) => {

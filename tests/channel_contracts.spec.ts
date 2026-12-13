@@ -4,6 +4,7 @@ import { Channel, type ChannelTransport } from '../src/client/channel.js'
 import { Socket } from '../src/client/socket.js'
 import { onMessage } from '../src/decorators.js'
 import type {
+  ChannelAck,
   ChannelBroadcastPayload,
   ChannelClientEventPayload,
   ChannelContractFor,
@@ -178,6 +179,15 @@ function assertClientTypes(socket: Socket<AppSocket>, dynamicPattern: string) {
   chat.listen('chat:message', (message) => message.id)
   chat.stopListening('chat:message')
   void [ack, pingAck]
+
+  const request: Promise<ChannelAck> = socket.sendRequest({ type: 'unsubscribe', channel: 'chat/general' })
+  void request
+  // @ts-expect-error the server answers a ping with a pong, never an ack
+  void socket.sendRequest({ type: 'ping' })
+  // @ts-expect-error requests resolve with a ChannelAck, not a caller-chosen type
+  void socket.sendRequest<number>({ type: 'unsubscribe', channel: 'chat/general' })
+  // @ts-expect-error send only takes protocol messages
+  socket.send({ type: 'unknown' })
 
   // @ts-expect-error wrong client payload
   chat.send('chat:send', { text: 'Hello' })

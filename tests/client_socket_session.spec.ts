@@ -93,12 +93,12 @@ test.group('client socket session', () => {
     sockets[0].emit('message', JSON.stringify({ id: '1', type: 'ack', ok: true, data: { value: 42 } }))
     assert.deepEqual(await request, { ok: true, data: { value: 42 } })
 
-    const requestWithId = session.sendRequest({ id: 'caller-id', type: 'ping' }, 100)
-    assert.deepEqual(JSON.parse(sockets[0].sent[1]), { id: '2', type: 'ping' })
+    const requestWithId = session.sendRequest({ id: 'caller-id', type: 'unsubscribe', channel: 'chat/general' }, 100)
+    assert.deepEqual(JSON.parse(sockets[0].sent[1]), { id: '2', type: 'unsubscribe', channel: 'chat/general' })
     sockets[0].emit('message', JSON.stringify({ id: '2', type: 'ack', ok: true }))
     assert.deepEqual(await requestWithId, { ok: true, data: undefined })
 
-    const failedRequest = session.sendRequest({ type: 'ping' }, 100)
+    const failedRequest = session.sendRequest({ type: 'unsubscribe', channel: 'chat/general' }, 100)
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false, error: 'failed', data: null }))
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false }))
     sockets[0].emit('message', JSON.stringify({ id: '3', type: 'ack', ok: false, error: 42 }))

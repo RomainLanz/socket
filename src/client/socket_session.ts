@@ -1,4 +1,10 @@
-import { SERVER_DISCONNECT_CODE, type ServerProtocolMessage } from '../shared_types.js'
+import {
+  SERVER_DISCONNECT_CODE,
+  type ChannelAck,
+  type ClientProtocolMessage,
+  type ClientRequestMessage,
+  type ServerProtocolMessage,
+} from '../shared_types.js'
 import { callClientHandler } from './callback.js'
 import type { ConnectionState, EventHandler } from './types.js'
 
@@ -307,7 +313,7 @@ export class ClientSocketSession {
     this.#internalHandlers.get(event)?.delete(handler)
   }
 
-  send(message: Record<string, unknown>): void {
+  send(message: ClientProtocolMessage): void {
     const socket = this.#connection?.socket
 
     if (socket?.readyState !== WebSocket.OPEN) {
@@ -317,13 +323,13 @@ export class ClientSocketSession {
     socket.send(JSON.stringify(message))
   }
 
-  sendRequest<T = unknown>(message: Record<string, unknown>, timeout = 5000): Promise<T> {
-    return new Promise<T>((resolve, reject) => this.request(message, timeout, resolve, reject))
+  sendRequest(message: ClientRequestMessage, timeout = 5000): Promise<ChannelAck> {
+    return new Promise<ChannelAck>((resolve, reject) => this.request(message, timeout, resolve, reject))
   }
 
   /** Run the response handler before dispatching the next frame in the same read. */
-  request<T>(
-    message: Record<string, unknown>,
+  request<T extends ChannelAck>(
+    message: ClientRequestMessage,
     timeout: number,
     resolve: (response: T) => void,
     reject: (error: Error) => void,

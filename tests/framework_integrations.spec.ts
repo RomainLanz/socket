@@ -9,7 +9,8 @@ import { createSocketHooks } from '../src/client/react.js'
 import { resolveChannel, Socket } from '../src/client/socket.js'
 import { createSocketComposables } from '../src/client/vue.js'
 import { onMessage } from '../src/decorators.js'
-import type { ConnectionState, EventHandler, SubscribeResult } from '../src/client/types.js'
+import type { ChannelAck, ConnectionState, EventHandler, SubscribeResult } from '../src/client/types.js'
+import type { ClientRequestMessage } from '../src/shared_types.js'
 
 class ChatChannel extends BaseChannel<unknown, { message: { id: string; body: string }; typing: { user: string } }> {
   @onMessage('send')
@@ -288,14 +289,14 @@ class CoreTransport implements ChannelTransport {
     }
   }
 
-  sendRequest<T>(message: Record<string, unknown>): Promise<T> {
+  sendRequest(message: ClientRequestMessage): Promise<ChannelAck> {
     if (message.type === 'unsubscribe') {
       this.unsubscribeCalls++
 
-      return (this.unsubscribeReplies.shift() ?? Promise.resolve({ ok: true })) as Promise<T>
+      return (this.unsubscribeReplies.shift() ?? Promise.resolve({ ok: true })) as Promise<ChannelAck>
     }
 
-    return Promise.resolve({ ok: true }) as Promise<T>
+    return Promise.resolve({ ok: true })
   }
 
   send(): void {}

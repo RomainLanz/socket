@@ -1,6 +1,12 @@
-export type { ChannelMessage, ChannelAck, ChannelServerEventsOf } from '../shared_types.js'
+export type {
+  ChannelMessage,
+  ChannelAck,
+  ChannelServerEventsOf,
+  ClientProtocolMessage,
+  ClientRequestMessage,
+} from '../shared_types.js'
 
-import type { ChannelAck, ChannelServerEventsOf } from '../shared_types.js'
+import type { ChannelAck, ChannelServerEventsOf, ClientProtocolMessage, ClientRequestMessage } from '../shared_types.js'
 
 /** Type-only contract carried by a browser channel. */
 export interface ChannelContract<ClientEvents = unknown, ServerEvents = unknown> {
@@ -224,8 +230,8 @@ export type EventHandler<T = unknown> = (data: T) => void
  */
 export interface SocketClientTransport {
   connected: boolean
-  sendRequest<T = unknown>(message: Record<string, unknown>, timeout?: number): Promise<T>
-  send(message: Record<string, unknown>): void
+  sendRequest(message: ClientRequestMessage, timeout?: number): Promise<ChannelAck>
+  send(message: ClientProtocolMessage): void
   on<T = unknown>(event: string, handler: EventHandler<T>): void
   off<T = unknown>(event: string, handler: EventHandler<T>): void
 }
