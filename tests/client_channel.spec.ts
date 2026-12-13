@@ -6,15 +6,13 @@ class FakeTransport implements ChannelTransport {
   connected = true
   handlers = new Map<string, Set<EventHandler<unknown>>>()
 
-  on<T = unknown>(event: string, handler: EventHandler<T>): () => void {
+  onInternal<T = unknown>(event: string, handler: EventHandler<T>): void {
     const handlers = this.handlers.get(event) ?? new Set()
     handlers.add(handler as EventHandler<unknown>)
     this.handlers.set(event, handlers)
-
-    return () => this.off(event, handler)
   }
 
-  off<T = unknown>(event: string, handler: EventHandler<T>): void {
+  offInternal<T = unknown>(event: string, handler: EventHandler<T>): void {
     this.handlers.get(event)?.delete(handler as EventHandler<unknown>)
   }
 

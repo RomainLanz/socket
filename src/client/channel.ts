@@ -40,7 +40,9 @@ type StringKey<T> = Extract<keyof T, string>
 
 type EventDataArgs<Payload> = undefined extends Payload ? [data?: Payload] : [data: Payload]
 
-export interface ChannelTransport extends SocketClientTransport {
+export interface ChannelTransport extends Omit<SocketClientTransport, 'on' | 'off'> {
+  onInternal<T = unknown>(event: string, handler: EventHandler<T>): void
+  offInternal<T = unknown>(event: string, handler: EventHandler<T>): void
   request(
     message: { type: 'subscribe'; channel: string },
     timeout: number,
@@ -624,7 +626,7 @@ export class Channel<Contract> {
       this.#handlePresenceUpdate(presenceData)
     }
 
-    this.#transport.on(`channel:${this.name}:presence:update`, this.#boundPresenceHandler)
+    this.#transport.onInternal(`channel:${this.name}:presence:update`, this.#boundPresenceHandler)
 
     this.#boundEventHandler = (data: unknown) => {
       const { status } = this.#remoteSynchronization
@@ -648,7 +650,7 @@ export class Channel<Contract> {
       managedHandlers?.forEach((handler) => callClientHandler(handler, payload.data))
     }
 
-    this.#transport.on(`channel:${this.name}:event`, this.#boundEventHandler)
+    this.#transport.onInternal(`channel:${this.name}:event`, this.#boundEventHandler)
 
     // Mark the channel inactive when the socket disconnects.
     this.#boundDisconnectHandler = () => {
@@ -666,7 +668,7 @@ export class Channel<Contract> {
       this.#resetConnectionState()
     }
 
-    this.#transport.on('disconnect', this.#boundDisconnectHandler)
+    this.#transport.onInternal('disconnect', this.#boundDisconnectHandler)
   }
 
   /**
@@ -720,17 +722,17 @@ export class Channel<Contract> {
 
   #detachTransportListeners(): void {
     if (this.#boundPresenceHandler) {
-      this.#transport.off(`channel:${this.name}:presence:update`, this.#boundPresenceHandler)
+      this.#transport.offInternal(`channel:${this.name}:presence:update`, this.#boundPresenceHandler)
       this.#boundPresenceHandler = null
     }
 
     if (this.#boundEventHandler) {
-      this.#transport.off(`channel:${this.name}:event`, this.#boundEventHandler)
+      this.#transport.offInternal(`channel:${this.name}:event`, this.#boundEventHandler)
       this.#boundEventHandler = null
     }
 
     if (this.#boundDisconnectHandler) {
-      this.#transport.off('disconnect', this.#boundDisconnectHandler)
+      this.#transport.offInternal('disconnect', this.#boundDisconnectHandler)
       this.#boundDisconnectHandler = null
     }
   }

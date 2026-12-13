@@ -69,6 +69,9 @@ export class ClientSocketSession {
   #lifecycle: ClientSocketLifecycle = { kind: 'disconnected', reconnectAttempt: 0 }
   #stateHandlers = new Set<Callable>()
   #eventHandlers = new Map<string, Set<Callable>>()
+  // Channel frames and lifecycle events for channels, kept apart so a global
+  // server event can never reach a channel under an internal name.
+  #internalHandlers = new Map<string, Set<Callable>>()
   #pendingRequests = new Map<string, PendingRequest>()
   #requestId = 0
   #buildUrl: () => string
@@ -196,7 +199,7 @@ export class ClientSocketSession {
       }
 
       this.#lifecycle = { kind: 'connected', connection }
-      this.#emitLocal('connect')
+      this.#emitLifecycle('connect')
 
       if (this.#onConnected) {
         this.#callHandler(this.#onConnected)
@@ -257,7 +260,7 @@ export class ClientSocketSession {
     this.#setLifecycle({ kind: 'disconnected', reconnectAttempt: 0 })
 
     if (shouldEmitDisconnect) {
-      this.#emitLocal('disconnect')
+      this.#emitLifecycle('disconnect')
     }
 
     if ('connection' in lifecycle) {
@@ -288,6 +291,20 @@ export class ClientSocketSession {
 
   off<T = unknown>(event: string, handler: EventHandler<T>): void {
     this.#eventHandlers.get(event)?.delete(handler)
+  }
+
+  /**
+   * Listens for channel frames (`channel:<name>:event`,
+   * `channel:<name>:presence:update`) and lifecycle events. Used by channels.
+   */
+  onInternal<T = unknown>(event: string, handler: EventHandler<T>): void {
+    const handlers = this.#internalHandlers.get(event) ?? new Set<Callable>()
+    handlers.add(handler)
+    this.#internalHandlers.set(event, handlers)
+  }
+
+  offInternal<T = unknown>(event: string, handler: EventHandler<T>): void {
+    this.#internalHandlers.get(event)?.delete(handler)
   }
 
   send(message: Record<string, unknown>): void {
@@ -353,12 +370,12 @@ export class ClientSocketSession {
     if (message.type === 'event') {
       if (message.channel) {
         if (message.event === 'presence:update') {
-          this.#emitLocal(`channel:${message.channel}:presence:update`, message.data)
+          this.#emitInternal(`channel:${message.channel}:presence:update`, message.data)
 
           return
         }
 
-        this.#emitLocal(`channel:${message.channel}:event`, {
+        this.#emitInternal(`channel:${message.channel}:event`, {
           event: message.event,
           data: message.data,
         })
@@ -436,7 +453,7 @@ export class ClientSocketSession {
     this.#setLifecycle(disconnected)
 
     if (shouldEmitDisconnect) {
-      this.#emitLocal('disconnect')
+      this.#emitLifecycle('disconnect')
     }
 
     this.#rejectPending(new Error('Socket disconnected'))
@@ -516,6 +533,15 @@ export class ClientSocketSession {
 
   #emitLocal(event: string, data?: unknown): void {
     this.#eventHandlers.get(event)?.forEach((handler) => this.#callHandler(handler, data))
+  }
+
+  #emitInternal(event: string, data?: unknown): void {
+    this.#internalHandlers.get(event)?.forEach((handler) => this.#callHandler(handler, data))
+  }
+
+  #emitLifecycle(event: 'connect' | 'disconnect'): void {
+    this.#emitInternal(event)
+    this.#emitLocal(event)
   }
 
   #callHandler(handler: Callable, data?: unknown): void {

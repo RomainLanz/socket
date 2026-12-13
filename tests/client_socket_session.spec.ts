@@ -64,10 +64,10 @@ test.group('client socket session', () => {
     const channelEvents: unknown[] = []
     const socketEvents: unknown[] = []
 
-    session.on('channel:chat/general:presence:update', (data) => {
+    session.onInternal('channel:chat/general:presence:update', (data) => {
       presenceUpdates.push(data)
     })
-    session.on('channel:chat/general:event', (data) => {
+    session.onInternal('channel:chat/general:event', (data) => {
       channelEvents.push(data)
     })
     session.on('server:notice', (data) => {

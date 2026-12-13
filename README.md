@@ -572,6 +572,9 @@ socket.on('connect', () => {
 await socket.connect()
 ```
 
+`socket.on` receives `connect`, `disconnect`, and events the server sends without a channel. Listen to
+channel events with `channel.listen`, `here`, `joining`, and `leaving`.
+
 Subscribe before sending channel events.
 
 ```ts

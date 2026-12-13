@@ -300,13 +300,13 @@ class CoreTransport implements ChannelTransport {
 
   send(): void {}
 
-  on<T>(event: string, handler: EventHandler<T>): void {
+  onInternal<T>(event: string, handler: EventHandler<T>): void {
     const handlers = this.listeners.get(event) ?? new Set()
     handlers.add(handler)
     this.listeners.set(event, handlers)
   }
 
-  off<T>(event: string, handler: EventHandler<T>): void {
+  offInternal<T>(event: string, handler: EventHandler<T>): void {
     this.listeners.get(event)?.delete(handler)
   }
 

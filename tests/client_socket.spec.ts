@@ -225,6 +225,42 @@ test.group('client socket', () => {
     assert.equal(room.count, 2)
   })
 
+  test('keeps channel state apart from global server events with internal names', async ({ assert, cleanup }) => {
+    const sockets = mockWebSockets(cleanup)
+    const client = new ClientSocket()
+    const connection = client.connect()
+    const [ws] = sockets
+    ws.dispatchEvent(new Event('open'))
+    await connection
+
+    const channel = 'rooms/main'
+    const users = [{ id: 'Ada', joinedAt: '2026-06-03T00:00:00.000Z' }]
+    const starts: unknown[] = []
+
+    const room = client.channel(channel).listen('start', (data) => starts.push(data))
+    const subscribing = room.subscribe()
+    ws.receive({
+      type: 'ack',
+      id: ws.requests[0].id,
+      ok: true,
+      data: { presenceData: { channel, users, count: 1 } },
+    })
+    await subscribing
+
+    // Forged channel frames go first: a leaked disconnect would deactivate the channel and hide them.
+    ws.receive({ type: 'event', event: `channel:${channel}:event`, data: { event: 'start', data: 'forged' } })
+    ws.receive({
+      type: 'event',
+      event: `channel:${channel}:presence:update`,
+      data: { channel, users: [], count: 0 },
+    })
+    ws.receive({ type: 'event', event: 'disconnect', data: 'forged' })
+
+    assert.isTrue(room.active)
+    assert.equal(room.count, 1)
+    assert.deepEqual(starts, [])
+  })
+
   test('ignores late subscription replies and events after timeout', async ({ assert, cleanup }) => {
     const sockets = mockWebSockets(cleanup)
     const client = new ClientSocket()
