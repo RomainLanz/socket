@@ -255,28 +255,37 @@ export class ClientSocketSession {
     socket.send(JSON.stringify(message))
   }
 
-  sendRequest(message: Record<string, unknown>, timeout = 5000): Promise<unknown> {
+  sendRequest<T = unknown>(message: Record<string, unknown>, timeout = 5000): Promise<T> {
+    return new Promise<T>((resolve, reject) => this.request(message, timeout, resolve, reject))
+  }
+
+  /** Run the response handler before dispatching the next frame in the same read. */
+  request<T>(
+    message: Record<string, unknown>,
+    timeout: number,
+    resolve: (response: T) => void,
+    reject: (error: Error) => void
+  ): void {
     const socket = this.#connection?.socket
     if (socket?.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error('Socket is not connected'))
+      reject(new Error('Socket is not connected'))
+      return
     }
 
     const id = String(++this.#requestId)
-    const payload = { ...message, id }
+    const timer = setTimeout(() => {
+      this.#pendingRequests.delete(id)
+      reject(new Error('Socket request timed out'))
+    }, timeout)
 
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pendingRequests.delete(id)
-        reject(new Error('Socket request timed out'))
-      }, timeout)
-
-      this.#pendingRequests.set(id, {
-        resolve,
-        reject,
-        timer,
-      })
-      socket.send(JSON.stringify(payload))
-    })
+    this.#pendingRequests.set(id, { resolve: resolve as PendingRequest['resolve'], reject, timer })
+    try {
+      socket.send(JSON.stringify({ ...message, id }))
+    } catch (error) {
+      clearTimeout(timer)
+      this.#pendingRequests.delete(id)
+      reject(error instanceof Error ? error : new Error('Socket request failed'))
+    }
   }
 
   #handleIncoming(raw: unknown): void {
@@ -438,8 +447,8 @@ export class ClientSocketSession {
   #rejectPending(error: Error): void {
     for (const [id, pending] of this.#pendingRequests) {
       clearTimeout(pending.timer)
-      pending.reject(error)
       this.#pendingRequests.delete(id)
+      pending.reject(error)
     }
   }
 

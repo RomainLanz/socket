@@ -121,7 +121,7 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
   /** Resolves a channel for framework adapters after their public type checks. @internal */
   [resolveChannel](name: string): Channel<any> {
     if (!this.#channels.has(name)) {
-      this.#channels.set(name, new Channel(name, this))
+      this.#channels.set(name, new Channel(name, this.#session))
     }
 
     return this.#channels.get(name)!
@@ -154,7 +154,7 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
   }
 
   sendRequest<T = unknown>(message: Record<string, unknown>, timeout = 5000): Promise<T> {
-    return this.#session.sendRequest(message, timeout) as Promise<T>
+    return this.#session.sendRequest<T>(message, timeout)
   }
 
   #buildUrl(): string {

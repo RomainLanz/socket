@@ -1,8 +1,8 @@
 import { test } from '@japa/runner'
-import { Channel } from '../src/client/channel.js'
-import type { ChannelContract, EventHandler, SocketClientTransport } from '../src/client/types.js'
+import { Channel, type ChannelTransport } from '../src/client/channel.js'
+import type { ChannelContract, EventHandler } from '../src/client/types.js'
 
-class FakeTransport implements SocketClientTransport {
+class FakeTransport implements ChannelTransport {
   connected = true
   handlers = new Map<string, Set<EventHandler<unknown>>>()
 
@@ -20,7 +20,11 @@ class FakeTransport implements SocketClientTransport {
   send(): void {}
 
   async sendRequest<T = unknown>(): Promise<T> {
-    return {
+    return { ok: true } as T
+  }
+
+  request: ChannelTransport['request'] = (_message, _timeout, resolve) => {
+    resolve({
       ok: true,
       data: {
         presenceData: {
@@ -29,7 +33,7 @@ class FakeTransport implements SocketClientTransport {
           count: 1,
         },
       },
-    } as T
+    })
   }
 
   emit(event: string, data: unknown): void {

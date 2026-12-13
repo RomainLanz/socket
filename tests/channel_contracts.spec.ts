@@ -1,6 +1,6 @@
 import { test } from '@japa/runner'
 import { BaseChannel } from '../src/base_channel.js'
-import { Channel } from '../src/client/channel.js'
+import { Channel, type ChannelTransport } from '../src/client/channel.js'
 import { Socket } from '../src/client/socket.js'
 import { onMessage } from '../src/decorators.js'
 import type {
@@ -8,7 +8,6 @@ import type {
   ChannelClientEventPayload,
   ChannelContractFor,
   ChannelParameters,
-  SocketClientTransport,
 } from '../src/client/types.js'
 import type { AuthenticatedSocket } from '../src/types.js'
 
@@ -353,7 +352,10 @@ test.group('channel contracts', () => {
   })
 
   test('constructs an internal channel with an explicit contract', ({ assert }) => {
-    const channel = new Channel<any>('chat/general', {} as SocketClientTransport)
+    const channel = new Channel<ChannelContractFor<AppSocket, 'chat/:roomId'>>(
+      'chat/general',
+      {} as ChannelTransport
+    )
     assert.equal(channel.name, 'chat/general')
   })
 })

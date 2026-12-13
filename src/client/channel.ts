@@ -36,6 +36,15 @@ type IsUnknown<T> = unknown extends T ? true : false
 type StringKey<T> = Extract<keyof T, string>
 type EventDataArgs<Payload> = undefined extends Payload ? [data?: Payload] : [data: Payload]
 
+export interface ChannelTransport extends SocketClientTransport {
+  request(
+    message: { type: 'subscribe'; channel: string },
+    timeout: number,
+    resolve: (response: SubscribeResult) => void,
+    reject: (error: Error) => void
+  ): void
+}
+
 interface PendingSubscribe<Contract> {
   promise: Promise<Channel<Contract>>
   resolve: (channel: Channel<Contract>) => void
@@ -60,7 +69,7 @@ export class Channel<Contract> {
   /**
    * Socket client transport.
    */
-  #transport: SocketClientTransport
+  #transport: ChannelTransport
 
   /**
    * Whether the channel should stay subscribed.
@@ -107,7 +116,7 @@ export class Channel<Contract> {
    */
   #evicted = false
 
-  constructor(name: string, transport: SocketClientTransport) {
+  constructor(name: string, transport: ChannelTransport) {
     this.name = name
     this.#transport = transport
   }
@@ -341,43 +350,38 @@ export class Channel<Contract> {
         .catch(() => {})
     }, timeout)
 
-    this.#transport
-      .sendRequest<SubscribeResult>({ type: 'subscribe', channel: this.name }, timeout)
-      .then((response) => {
+    this.#transport.request(
+      { type: 'subscribe', channel: this.name },
+      timeout,
+      (response) => {
         if (this.#remoteSynchronization !== synchronization) return
         clearTimeout(timer)
 
-        if (response.ok) {
-          this.#remoteSynchronization = { status: 'active' }
-
-          const presenceData = ClientPresenceSnapshot.fromTransport(
-            response.data?.presenceData,
-            this.name
-          )
-
-          // Apply the initial presence snapshot.
-          if (presenceData) {
-            this.#handleInitialPresence(presenceData)
-          }
-
-          synchronization.pending.resolve(this)
-        } else {
+        if (!response.ok) {
           this.#remoteSynchronization = { status: 'waitingForReconnect' }
           this.#resetConnectionState()
           synchronization.pending.reject(new Error(response.error))
+          return
         }
-      })
-      .catch((error) => {
+
+        this.#remoteSynchronization = { status: 'active' }
+        const presence = ClientPresenceSnapshot.fromTransport(
+          response.data?.presenceData,
+          this.name
+        )
+        if (presence) this.#handleInitialPresence(presence)
+        synchronization.pending.resolve(this)
+      },
+      (error) => {
         if (this.#remoteSynchronization !== synchronization) return
         clearTimeout(timer)
         this.#remoteSynchronization = synchronization.connected
           ? { status: 'subscriptionUncertain' }
           : { status: 'waitingForReconnect' }
         this.#resetConnectionState()
-        synchronization.pending.reject(
-          error instanceof Error ? error : new Error('Subscribe failed')
-        )
-      })
+        synchronization.pending.reject(error)
+      }
+    )
 
     await deferred.promise
     return this
@@ -561,8 +565,9 @@ export class Channel<Contract> {
    * Configures transport listeners.
    */
   #setupSocketListeners(): void {
-    // Handler for presence:update.
     this.#boundPresenceHandler = (data: unknown) => {
+      // The subscribe ACK establishes the baseline for membership changes.
+      if (!this.active) return
       const presenceData = ClientPresenceSnapshot.fromTransport(data, this.name)
       if (!presenceData) return
       this.#handlePresenceUpdate(presenceData)
@@ -570,6 +575,8 @@ export class Channel<Contract> {
     this.#transport.on(`channel:${this.name}:presence:update`, this.#boundPresenceHandler)
 
     this.#boundEventHandler = (data: unknown) => {
+      const { status } = this.#remoteSynchronization
+      if (status !== 'active' && status !== 'subscribing') return
       if (!data || typeof data !== 'object') return
 
       const payload = data as { event?: string; data?: unknown }

@@ -3,11 +3,11 @@ import { StrictMode, createElement, useEffect, useLayoutEffect } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { computed, createRenderer, defineComponent, h, onMounted, onUnmounted, watch } from 'vue'
 import { BaseChannel } from '../src/base_channel.js'
-import { Channel } from '../src/client/channel.js'
+import { Channel, type ChannelTransport } from '../src/client/channel.js'
 import { acquireChannel, acquireSocketOwnership } from '../src/client/framework.js'
 import { createSocketHooks } from '../src/client/react.js'
 import { resolveChannel, Socket } from '../src/client/socket.js'
-import type { ConnectionState, EventHandler, SocketClientTransport } from '../src/client/types.js'
+import type { ConnectionState, EventHandler, SubscribeResult } from '../src/client/types.js'
 import { createSocketComposables } from '../src/client/vue.js'
 import { onMessage } from '../src/decorators.js'
 
@@ -264,19 +264,22 @@ async function flushTransitions(): Promise<void> {
   await Promise.resolve()
 }
 
-class CoreTransport implements SocketClientTransport {
+class CoreTransport implements ChannelTransport {
   connected = true
   subscribeCalls = 0
   unsubscribeCalls = 0
-  subscribeReplies: Array<Promise<unknown>> = []
+  subscribeReplies: Array<Promise<SubscribeResult>> = []
   unsubscribeReplies: Array<Promise<unknown>> = []
   listeners = new Map<string, Set<EventHandler<any>>>()
 
+  request: ChannelTransport['request'] = (_message, _timeout, resolve, reject) => {
+    this.subscribeCalls++
+    const reply = this.subscribeReplies.shift()
+    if (reply) void reply.then(resolve, reject)
+    else resolve({ ok: true })
+  }
+
   sendRequest<T>(message: Record<string, unknown>): Promise<T> {
-    if (message.type === 'subscribe') {
-      this.subscribeCalls++
-      return (this.subscribeReplies.shift() ?? Promise.resolve({ ok: true })) as Promise<T>
-    }
     if (message.type === 'unsubscribe') {
       this.unsubscribeCalls++
       return (this.unsubscribeReplies.shift() ?? Promise.resolve({ ok: true })) as Promise<T>
@@ -624,7 +627,7 @@ test.group('framework channel lifecycle', () => {
 
   test('cancels a pending subscribe promptly and permits reacquisition', async ({ assert }) => {
     const transport = new CoreTransport()
-    const firstReply = Promise.withResolvers<unknown>()
+    const firstReply = Promise.withResolvers<SubscribeResult>()
     transport.subscribeReplies.push(firstReply.promise)
     const socket = new CoreSocket(transport)
     const first = acquireChannel(coreSocket(socket), 'chat/:room', { room: 'general' })

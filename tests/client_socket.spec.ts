@@ -4,15 +4,8 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { BaseChannel } from '../src/base_channel.js'
 import { ChannelRouter } from '../src/channel_router.js'
 import { resolveChannel, Socket as ClientSocket } from '../src/client/socket.js'
-import { Channel } from '../src/client/channel.js'
-import { SERVICE_RESTART_CODE } from '../src/shared_types.js'
-import type {
-  ChannelAck,
-  ChannelContract,
-  PresenceData,
-  SocketClientTransport,
-  SubscribeResult,
-} from '../src/client/types.js'
+import { SERVICE_RESTART_CODE, type ServerProtocolMessage } from '../src/shared_types.js'
+import type { ChannelAck, PresenceData } from '../src/client/types.js'
 import { SocketService } from './helpers/socket_service.js'
 
 async function listen(httpServer: HttpServer): Promise<number> {
@@ -132,51 +125,44 @@ function broadcastChannelEvent(
   }
 }
 
+function mockWebSockets(cleanup: (restore: () => void) => void) {
+  const sockets: FakeBrowserWebSocket[] = []
+  const runtime = globalThis as unknown as { WebSocket: unknown }
+  const original = runtime.WebSocket
+
+  class FakeBrowserWebSocket extends EventTarget {
+    static readonly OPEN = 1
+    readyState = FakeBrowserWebSocket.OPEN
+    requests: { id: string; type: string }[] = []
+
+    constructor(readonly url: string) {
+      super()
+      sockets.push(this)
+    }
+
+    close(): void {}
+    send(raw: string) {
+      this.requests.push(JSON.parse(raw))
+    }
+
+    receive(frame: ServerProtocolMessage) {
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) }))
+    }
+  }
+
+  runtime.WebSocket = FakeBrowserWebSocket
+  cleanup(() => {
+    runtime.WebSocket = original
+  })
+  return sockets
+}
+
 test.group('client socket', () => {
   test('preserves websocket URL schemes and rejects unsupported protocols', async ({
     assert,
     cleanup,
   }) => {
-    const urls: string[] = []
-    const sockets: Array<{
-      emit(event: string): void
-    }> = []
-    const runtime = globalThis as unknown as { WebSocket: unknown }
-    const OriginalWebSocket = runtime.WebSocket
-
-    class FakeBrowserWebSocket {
-      static readonly OPEN = 1
-      readyState = 0
-      #listeners = new Map<string, Set<() => void>>()
-
-      constructor(url: string) {
-        urls.push(url)
-        sockets.push(this)
-      }
-
-      addEventListener(event: string, listener: () => void): void {
-        const listeners = this.#listeners.get(event) ?? new Set()
-        listeners.add(listener)
-        this.#listeners.set(event, listeners)
-      }
-
-      removeEventListener(event: string, listener: () => void): void {
-        this.#listeners.get(event)?.delete(listener)
-      }
-
-      close(): void {}
-      send(): void {}
-
-      emit(event: string): void {
-        this.#listeners.get(event)?.forEach((listener) => listener())
-      }
-    }
-
-    runtime.WebSocket = FakeBrowserWebSocket
-    cleanup(() => {
-      runtime.WebSocket = OriginalWebSocket
-    })
-
+    const sockets = mockWebSockets(cleanup)
     for (const [url, expected] of [
       ['http://example.com', 'ws://example.com/custom'],
       ['https://example.com', 'wss://example.com/custom'],
@@ -186,35 +172,90 @@ test.group('client socket', () => {
     ]) {
       const client = new ClientSocket({ url, path: '/custom', autoReconnect: false })
       const connection = client.connect()
-      sockets.at(-1)!.emit('open')
+      sockets.at(-1)!.dispatchEvent(new Event('open'))
       await connection
       client.disconnect()
-      assert.equal(urls.at(-1), expected)
+      assert.equal(sockets.at(-1)!.url, expected)
     }
 
     const invalidClient = new ClientSocket({ url: 'ftp://example.com', autoReconnect: false })
     await assert.rejects(() => invalidClient.connect(), 'Unsupported socket URL protocol: ftp:')
   })
 
-  test('ignores a successful subscribe response received after timeout', async ({ assert }) => {
-    const request = Promise.withResolvers<SubscribeResult>()
-    const transport: SocketClientTransport = {
-      connected: true,
-      sendRequest: () => request.promise as Promise<never>,
-      send() {},
-      on() {},
-      off() {},
-    }
-    const channel = new Channel<ChannelContract>('chat/general', transport)
+  test('applies subscribe presence before the next frame in the same read', async ({
+    assert,
+    cleanup,
+  }) => {
+    const sockets = mockWebSockets(cleanup)
+    const client = new ClientSocket()
+    const connection = client.connect()
+    const [ws] = sockets
+    ws.dispatchEvent(new Event('open'))
+    await connection
 
-    await assert.rejects(
-      () => channel.subscribe({ timeout: 5 }),
-      'Subscribe timeout for channel: chat/general'
-    )
-    request.resolve({ ok: true })
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    const channel = 'rooms/main'
+    const users = ['Ada', 'Bert'].map((id) => ({ id, joinedAt: '2026-06-03T00:00:00.000Z' }))
+    const update = {
+      type: 'event',
+      channel,
+      event: 'presence:update',
+      data: { channel, users, count: 2 },
+    } as const
+    const events: string[] = []
+    client.on('end', () => events.push('end'))
+    const room = client
+      .channel(channel)
+      .listen('start', () => events.push('start'))
+      .here((members) => events.push(`here:${members.length}`))
+      .joining((member) => events.push(`joining:${member.id}`))
 
+    const subscribing = room.subscribe()
+    ws.receive(update)
+    ws.receive({ type: 'event', channel, event: 'start' })
+    ws.receive({ type: 'event', event: 'end' })
+    ws.receive({
+      type: 'ack',
+      id: ws.requests[0].id,
+      ok: true,
+      data: { presenceData: { channel, users: [users[0]], count: 1 } },
+    })
+    ws.receive(update)
+    await subscribing
+
+    assert.deepEqual(events, ['start', 'end', 'here:1', 'joining:Bert', 'here:2'])
+    assert.equal(room.count, 2)
+  })
+
+  test('ignores late subscription replies and events after timeout', async ({
+    assert,
+    cleanup,
+  }) => {
+    const sockets = mockWebSockets(cleanup)
+    const client = new ClientSocket()
+    const connection = client.connect()
+    const [ws] = sockets
+    ws.dispatchEvent(new Event('open'))
+    await connection
+
+    const events: string[] = []
+    const channel = client
+      .channel('chat/general')
+      .listen<string>('welcome', (data) => events.push(data))
+      .here(() => events.push('presence'))
+    const subscribe = channel.subscribe({ timeout: 5 })
+    ws.receive({ type: 'event', channel: channel.name, event: 'welcome', data: 'before' })
+    await assert.rejects(() => subscribe, 'Subscribe timeout for channel: chat/general')
+
+    ws.receive({ type: 'ack', id: ws.requests[0].id, ok: true })
+    ws.receive({ type: 'event', channel: channel.name, event: 'welcome', data: 'late' })
+    ws.receive({
+      type: 'event',
+      channel: channel.name,
+      event: 'presence:update',
+      data: { channel: channel.name, users: [], count: 0 },
+    })
     assert.isFalse(channel.active)
+    assert.deepEqual(events, ['before'])
   })
 
   test('orders timeout compensation before a new subscription generation', async ({ assert }) => {
