@@ -1,4 +1,4 @@
-import { BindableChannelPattern } from '../bindable_channel_pattern.js'
+import { BindableChannelPattern, type ChannelParameterValues } from '../bindable_channel_pattern.js'
 import { callClientHandler } from './callback.js'
 import { Channel } from './channel.js'
 import { ClientSocketSession } from './socket_session.js'
@@ -25,10 +25,8 @@ type SocketChannelArgs<Registry> = IsUntypedRegistry<Registry> extends true ? [n
 type ChannelResult<Registry, Pattern extends string> =
   IsUntypedRegistry<Registry> extends true ? Channel<ChannelContract> : Channel<ChannelContractFor<Registry, Pattern>>
 
-type RuntimeChannelParameters = object
-
 /** Constructs a concrete channel name from a supported generated pattern. @internal */
-export function buildChannelName(pattern: string, parameters: RuntimeChannelParameters = {}): string {
+export function buildChannelName(pattern: string, parameters: ChannelParameterValues = {}): string {
   const bindablePattern = BindableChannelPattern.parse(pattern)
 
   if (!bindablePattern) {
@@ -39,7 +37,7 @@ export function buildChannelName(pattern: string, parameters: RuntimeChannelPara
 }
 
 export class Socket<Registry = undefined> implements SocketClientTransport {
-  #channels = new Map<string, Channel<any>>()
+  #channels = new Map<string, Channel<unknown>>()
   #url: string
   #path: string
   #session: ClientSocketSession
@@ -105,19 +103,22 @@ export class Socket<Registry = undefined> implements SocketClientTransport {
   }
 
   channel<const Args extends SocketChannelArgs<Registry>>(...args: Args): ChannelResult<Registry, Args[0]> {
-    const [pattern, parameters] = args as [string, object?]
+    const [pattern, parameters] = args as [string, ChannelParameterValues?]
     const name = args.length > 1 ? buildChannelName(pattern, parameters) : pattern
 
     return this[resolveChannel](name) as ChannelResult<Registry, Args[0]>
   }
 
   /** Resolves a channel for framework adapters after their public type checks. @internal */
-  [resolveChannel](name: string): Channel<any> {
-    if (!this.#channels.has(name)) {
-      this.#channels.set(name, new Channel(name, this.#session))
+  [resolveChannel](name: string): Channel<unknown> {
+    let channel = this.#channels.get(name)
+
+    if (!channel) {
+      channel = new Channel(name, this.#session)
+      this.#channels.set(name, channel)
     }
 
-    return this.#channels.get(name)!
+    return channel
   }
 
   async leave(name: string): Promise<void> {

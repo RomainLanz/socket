@@ -1,5 +1,6 @@
 import { callClientHandler } from './callback.js'
 import { buildChannelName, resolveChannel, type Socket } from './socket.js'
+import type { ChannelParameterValues } from '../bindable_channel_pattern.js'
 import type { Channel } from './channel.js'
 import type {
   ChannelCallArgs,
@@ -10,7 +11,8 @@ import type {
   EventHandler,
 } from './types.js'
 
-type AnySocket = Socket<any>
+/** The socket members the framework helpers use, which do not depend on its channel registry. */
+type AnySocket = Pick<Socket, typeof resolveChannel | 'connect' | 'connected' | 'disconnect'>
 
 type ServerEvents<Contract> = Contract extends ChannelContract<unknown, infer Events> ? Events : unknown
 
@@ -45,19 +47,13 @@ export type FrameworkChannelParameters<Registry, Pattern extends ChannelPattern<
 
 export function createChannelCallArgs<Registry>(
   pattern: ChannelPattern<Registry>,
-  parameters?: object,
+  parameters?: ChannelParameterValues,
 ): ChannelCallArgs<Registry> {
   return (parameters === undefined ? [pattern] : [pattern, parameters]) as ChannelCallArgs<Registry>
 }
 
 /** Resolves the shared positional arguments accepted by framework channel-event helpers. @internal */
-export function resolveChannelEventArgs<ParameterInput, Event extends string, Payload>(
-  args: readonly unknown[],
-): {
-  parameterInput: ParameterInput | undefined
-  event: Event
-  handler: EventHandler<Payload>
-} {
+export function resolveChannelEventArgs<ParameterInput, Event extends string, Payload>(args: readonly unknown[]) {
   return {
     parameterInput: (args.length === 3 ? args[0] : undefined) as ParameterInput | undefined,
     event: args.at(-2) as Event,
@@ -82,16 +78,16 @@ export type FrameworkChannelEventPayload<
     : never
 
 interface ManagedEvent {
-  handlers: Set<EventHandler<any>>
-  dispatch: EventHandler<any>
+  handlers: Set<EventHandler<unknown>>
+  dispatch: EventHandler<unknown>
 }
 
 interface ManagedEntry {
-  channel: Channel<any>
+  channel: Channel<unknown>
   socket: AnySocket
   leases: Set<ChannelLease>
   events: Map<string, ManagedEvent>
-  lifecycle: { ready: Promise<Channel<any>>; release: () => Promise<void> } | undefined
+  lifecycle: { ready: Promise<Channel<unknown>>; release: () => Promise<void> } | undefined
 }
 
 const socketEntries = new WeakMap<AnySocket, Map<string, ManagedEntry>>()
@@ -137,13 +133,13 @@ function getEntry(socket: AnySocket, name: string): ManagedEntry {
 export class ChannelLease {
   readonly entry: ManagedEntry
   #released = false
-  #listeners: Array<{ event: string; handler: EventHandler<any> }> = []
+  #listeners: Array<{ event: string; handler: EventHandler<unknown> }> = []
 
   constructor(entry: ManagedEntry) {
     this.entry = entry
   }
 
-  listen(event: string, handler: EventHandler<any>): void {
+  listen<Data>(event: string, handler: EventHandler<Data>): void {
     if (this.#released) {
       return
     }
@@ -151,7 +147,7 @@ export class ChannelLease {
     let managed = this.entry.events.get(event)
 
     if (!managed) {
-      const handlers = new Set<EventHandler<any>>()
+      const handlers = new Set<EventHandler<unknown>>()
       managed = {
         handlers,
         dispatch: (data) => {
@@ -164,7 +160,8 @@ export class ChannelLease {
       this.entry.channel.$listen(event, managed.dispatch)
     }
 
-    const registration: EventHandler<any> = (data) => handler(data)
+    // Event data comes from the server unparsed: Data is the caller's promise about its shape.
+    const registration: EventHandler<unknown> = (data) => handler(data as Data)
     managed.handlers.add(registration)
     this.#listeners.push({ event, handler: registration })
   }
@@ -173,6 +170,7 @@ export class ChannelLease {
     if (this.#released) {
       return
     }
+
     this.#released = true
 
     for (const { event, handler } of this.#listeners) {
@@ -192,12 +190,14 @@ export class ChannelLease {
       if (this.entry.leases.size > 0) {
         return
       }
+
       const lifecycle = this.entry.lifecycle
       this.entry.lifecycle = undefined
       void lifecycle?.release().then(() => {
         if (this.entry.leases.size > 0 || this.entry.lifecycle) {
           return
         }
+
         const entries = socketEntries.get(this.entry.socket)
 
         if (entries?.get(this.entry.channel.name) === this.entry) {
@@ -211,8 +211,8 @@ export class ChannelLease {
 export function acquireChannel<Registry, const Args extends ChannelCallArgs<Registry>>(
   socket: Socket<Registry>,
   ...args: Args
-): { channel: FrameworkChannel<Registry, Args[0]>; lease: ChannelLease } {
-  const [pattern, parameters] = args as [string, object?]
+) {
+  const [pattern, parameters] = args as [string, ChannelParameterValues?]
   const name = buildChannelName(pattern, parameters)
   const entry = getEntry(socket, name)
   const lease = new ChannelLease(entry)
@@ -257,6 +257,7 @@ export function acquireSocketOwnership(socket: AnySocket): () => void {
     if (released) {
       return
     }
+
     released = true
     owner.count--
     const generation = ++owner.generation

@@ -2,7 +2,7 @@ import { test } from '@japa/runner'
 import { BaseChannel } from '../src/base_channel.js'
 import { Channel, type ChannelTransport } from '../src/client/channel.js'
 import { Socket } from '../src/client/socket.js'
-import { onMessage } from '../src/decorators.js'
+import { getDecoratedChannelHandlers, onMessage } from '../src/decorators.js'
 import type {
   ChannelAck,
   ChannelBroadcastPayload,
@@ -299,7 +299,7 @@ test.group('channel contracts', () => {
     assert.equal(result, 'described')
   })
 
-  test('dispatches inherited handlers and lets child handlers override them', async ({ assert }) => {
+  test('dispatches inherited handlers and lets child handlers and methods override them', async ({ assert }) => {
     class ParentChannel extends BaseChannel {
       static pattern = 'parent'
 
@@ -312,6 +312,11 @@ test.group('channel contracts', () => {
       overridden(_socket: AuthenticatedSocket<unknown>, _data: undefined) {
         return 'parent'
       }
+
+      @onMessage('redefined')
+      redefined(_socket: AuthenticatedSocket<unknown>, _data: undefined) {
+        return 'parent'
+      }
     }
 
     class ChildChannel extends ParentChannel {
@@ -321,6 +326,10 @@ test.group('channel contracts', () => {
       childOverridden(_socket: AuthenticatedSocket<unknown>, _data: undefined) {
         return 'child'
       }
+
+      override redefined(_socket: AuthenticatedSocket<unknown>, _data: undefined) {
+        return 'child'
+      }
     }
 
     const channel = new ChildChannel()
@@ -328,6 +337,11 @@ test.group('channel contracts', () => {
 
     assert.equal(await channel.$handleMessage(socket, 'inherited', undefined), 'parent')
     assert.equal(await channel.$handleMessage(socket, 'overridden', undefined), 'child')
+    assert.equal(await channel.$handleMessage(socket, 'redefined', undefined), 'child')
+
+    const handlers = getDecoratedChannelHandlers(channel)
+    assert.sameMembers(Object.keys(handlers), ['inherited', 'overridden', 'redefined'])
+    assert.isNull(Object.getPrototypeOf(handlers))
   })
 
   test('constructs concrete names from explicit patterns and parameters', ({ assert }) => {

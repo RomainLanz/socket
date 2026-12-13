@@ -23,7 +23,7 @@ test.group('protocol message', () => {
     }
 
     assert.equal(message.id, 'message-1')
-    assert.deepEqual(message.toChannelMessage(), {
+    assert.deepEqual(message.payload, {
       channel: 'chat/general',
       event: 'typing',
       data: { active: true },
@@ -51,7 +51,7 @@ test.group('protocol message', () => {
     }
 
     assert.equal(message.id, 'whisper-1')
-    assert.deepEqual(message.toChannelMessage(), {
+    assert.deepEqual(message.payload, {
       channel: 'chat/general',
       event: 'typing',
       data: { active: true },

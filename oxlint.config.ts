@@ -10,4 +10,11 @@ export default boringnodePreset({
     'anti-slop/no-runtime-typeof': 'off',
     'anti-slop/no-unsafe-dictionary-type': 'off',
   },
+  overrides: [
+    {
+      // require-readable-spacing crashes on `declare module` blocks in @boringnode/tooling 0.1.0.
+      files: ['providers/socket_provider.ts'],
+      rules: { 'anti-slop/require-readable-spacing': 'off' },
+    },
+  ],
 })

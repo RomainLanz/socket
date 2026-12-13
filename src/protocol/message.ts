@@ -1,11 +1,12 @@
+import {
+  isRecord,
+  type ChannelMessage,
+  type ClientProtocolMessage,
+  type ServerProtocolMessage,
+} from '../shared_types.js'
 import { Reply } from './reply.js'
-import type { ChannelMessage, ClientProtocolMessage, ServerProtocolMessage } from '../shared_types.js'
 
 type ClientMessageType = ClientProtocolMessage['type']
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export abstract class Message {
   abstract readonly valid: boolean
@@ -13,13 +14,13 @@ export abstract class Message {
 
   static fromTransport(raw: string): TransportMessage {
     try {
-      return Message.fromParsedTransport(JSON.parse(raw))
+      return Message.#fromParsedTransport(JSON.parse(raw))
     } catch {
       return new InvalidMessage(undefined)
     }
   }
 
-  private static fromParsedTransport(value: unknown): TransportMessage {
+  static #fromParsedTransport(value: unknown): TransportMessage {
     if (!isRecord(value)) {
       return new InvalidMessage(undefined)
     }
@@ -46,15 +47,15 @@ export abstract class Message {
       return new UnsubscribeMessage(id, value.channel)
     }
 
-    if (
-      (value.type === 'message' || value.type === 'whisper') &&
-      typeof value.channel === 'string' &&
-      typeof value.event === 'string'
-    ) {
-      return new ChannelProtocolMessage(id, value.type, value.channel, value.event, value.data)
+    if (value.type !== 'message' && value.type !== 'whisper') {
+      return new InvalidMessage(id)
     }
 
-    return new InvalidMessage(id)
+    if (typeof value.channel !== 'string' || typeof value.event !== 'string') {
+      return new InvalidMessage(id)
+    }
+
+    return new ChannelProtocolMessage(id, value.type, { channel: value.channel, event: value.event, data: value.data })
   }
 }
 
@@ -110,19 +111,9 @@ export class ChannelProtocolMessage extends Message {
   constructor(
     readonly id: string | undefined,
     readonly type: 'message' | 'whisper',
-    readonly channel: string,
-    readonly event: string,
-    readonly data: unknown,
+    readonly payload: ChannelMessage,
   ) {
     super()
-  }
-
-  toChannelMessage(): ChannelMessage {
-    return {
-      channel: this.channel,
-      event: this.event,
-      data: this.data,
-    }
   }
 }
 

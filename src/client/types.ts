@@ -15,7 +15,7 @@ export interface ChannelContract<ClientEvents = unknown, ServerEvents = unknown>
 }
 
 type ChannelInstance<Entry> = Entry extends {
-  readonly channel: abstract new (...args: any[]) => infer Instance
+  readonly channel: abstract new (...args: never[]) => infer Instance
 }
   ? Instance
   : never
@@ -24,14 +24,14 @@ type HandlerName<E, K> = E extends { readonly handlers: infer H } ? (K extends k
 
 type HandlerAck<Entry, Event> =
   HandlerName<Entry, Event> extends keyof ChannelInstance<Entry>
-    ? ChannelInstance<Entry>[HandlerName<Entry, Event>] extends (...args: any[]) => infer Result
+    ? ChannelInstance<Entry>[HandlerName<Entry, Event>] extends (...args: never[]) => infer Result
       ? Awaited<Result>
       : unknown
     : unknown
 
 type HandlerPayload<Entry, Event> =
   HandlerName<Entry, Event> extends keyof ChannelInstance<Entry>
-    ? ChannelInstance<Entry>[HandlerName<Entry, Event>] extends (...args: any[]) => unknown
+    ? ChannelInstance<Entry>[HandlerName<Entry, Event>] extends (...args: never[]) => unknown
       ? Parameters<ChannelInstance<Entry>[HandlerName<Entry, Event>]> extends [unknown, ...infer Rest]
         ? Rest extends []
           ? undefined

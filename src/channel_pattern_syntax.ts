@@ -9,6 +9,7 @@ const SLASH_CODE = 47
 const COLON_CODE = 58
 const ASTERISK_CODE = 42
 const QUESTION_MARK_CODE = 63
+const DOT_CODE = 46
 
 type ChannelPatternSegment =
   | { readonly kind: 'static'; readonly value: string }
@@ -28,76 +29,80 @@ export abstract class ChannelPatternSyntax {
   protected readonly segments: readonly ChannelPatternSegment[]
 
   protected constructor(value: string) {
-    const canonicalPattern = ChannelPatternSyntax.#normalize(value)
+    this.canonicalPattern = ChannelPatternSyntax.#normalize(value)
 
-    if (canonicalPattern === SEPARATOR) {
-      this.canonicalPattern = canonicalPattern
-      this.segments = Object.freeze([Object.freeze({ kind: 'static', value: SEPARATOR })])
-    } else {
-      const segments: ChannelPatternSegment[] = []
-      let remaining = canonicalPattern
-      let index = -1
-      let start = 0
-      let length = remaining.length
+    const segments: ChannelPatternSegment[] =
+      this.canonicalPattern === SEPARATOR
+        ? [{ kind: 'static', value: SEPARATOR }]
+        : ChannelPatternSyntax.#parse(this.canonicalPattern)
 
-      while (++index < length) {
-        const character = remaining.charCodeAt(index)
+    this.segments = Object.freeze(segments.map((segment) => Object.freeze(segment)))
+  }
 
-        if (character === COLON_CODE) {
-          // Read the parameter name, its optional marker, and its suffix.
-          start = index + 1
-          let optional = false
-          let marker = 0
-          let suffix = ''
+  static #parse(pattern: string): ChannelPatternSegment[] {
+    const segments: ChannelPatternSegment[] = []
+    let remaining = pattern
+    let index = -1
+    let length = remaining.length
 
-          while (index < length && remaining.charCodeAt(index) !== SLASH_CODE) {
-            const parameterCharacter = remaining.charCodeAt(index)
+    while (++index < length) {
+      const character = remaining.charCodeAt(index)
 
-            if (parameterCharacter === QUESTION_MARK_CODE) {
-              marker = index
-              optional = true
-            } else if (parameterCharacter === 46 && suffix.length === 0) {
-              marker = index
-              suffix = remaining.slice(index)
-            }
-
-            index++
-          }
-
-          segments.push({
-            kind: 'parameter',
-            name: remaining.slice(start, marker || index),
-            optional,
-            suffix,
-          })
-          remaining = remaining.slice(index)
-          length -= index
-          index = 0
-          continue
-        }
-
-        if (character === ASTERISK_CODE) {
-          // A wildcard consumes the rest of the pattern.
-          segments.push({ kind: 'wildcard', name: remaining.slice(index) })
-          continue
-        }
-
-        start = index
-
-        while (index < length && remaining.charCodeAt(index) !== SLASH_CODE) {
-          index++
-        }
-
-        segments.push({ kind: 'static', value: remaining.slice(start, index) })
-        remaining = remaining.slice(index)
-        length -= index
-        index = 0
-        start = 0
+      if (character === ASTERISK_CODE) {
+        // A wildcard consumes the rest of the pattern.
+        segments.push({ kind: 'wildcard', name: remaining.slice(index) })
+        continue
       }
 
-      this.canonicalPattern = canonicalPattern
-      this.segments = Object.freeze(segments.map((segment) => Object.freeze(segment)))
+      let end = index
+
+      if (character === COLON_CODE) {
+        const parameter = ChannelPatternSyntax.#readParameter(remaining.slice(index))
+        segments.push(parameter.segment)
+        end += parameter.length
+      } else {
+        while (end < length && remaining.charCodeAt(end) !== SLASH_CODE) {
+          end++
+        }
+
+        segments.push({ kind: 'static', value: remaining.slice(index, end) })
+      }
+
+      remaining = remaining.slice(end)
+      length -= end
+      index = 0
     }
+
+    return segments
+  }
+
+  /**
+   * Reads a parameter such as `:name`, `:name?`, or `:name.json` from the start of `text`,
+   * up to the next slash.
+   */
+  static #readParameter(text: string) {
+    let index = 0
+    let optional = false
+    let marker = 0
+    let suffix = ''
+
+    while (index < text.length && text.charCodeAt(index) !== SLASH_CODE) {
+      const character = text.charCodeAt(index)
+
+      if (character === QUESTION_MARK_CODE) {
+        marker = index
+        optional = true
+      } else if (character === DOT_CODE && suffix.length === 0) {
+        marker = index
+        suffix = text.slice(index)
+      }
+
+      index++
+    }
+
+    const segment: ChannelPatternSegment = { kind: 'parameter', name: text.slice(1, marker || index), optional, suffix }
+
+    return { segment, length: index }
   }
 
   static #normalize(value: string): string {

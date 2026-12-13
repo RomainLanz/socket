@@ -32,10 +32,14 @@ export class SocketFake implements SocketEmissionSink {
   }
 
   record(emission: SocketFakeEmission): void {
-    this.#emissions.push({
-      ...emission,
-      ...('except' in emission && emission.except ? { except: [...emission.except] } : {}),
-    })
+    const recorded = { ...emission }
+
+    // Copy except so a later change by the caller does not rewrite history.
+    if ('except' in recorded && recorded.except) {
+      recorded.except = [...recorded.except]
+    }
+
+    this.#emissions.push(recorded)
   }
 
   dispatch(emission: SocketFakeEmission): void {

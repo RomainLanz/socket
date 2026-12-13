@@ -95,6 +95,8 @@ function assertFrameworkTypes() {
   )
   // @ts-expect-error all required parameters must be provided
   vue.useChannel('admin/people/:personType/:personId', { personType: 'official' })
+  // @ts-expect-error the socket owns its connection state
+  vue.useSocketState().state.value = 'connected'
   // @ts-expect-error all required parameters must be provided
   react.useChannel('admin/people/:personType/:personId', { personType: 'official' })
 
@@ -170,6 +172,7 @@ class FakeChannel {
     } else {
       this.listeners.delete(event)
     }
+
     return this
   }
 
@@ -194,6 +197,7 @@ class FakeChannel {
         if (released) {
           return
         }
+
         released = true
         this.managedSubscriptions--
 
@@ -251,6 +255,7 @@ class FakeSocket {
     for (const handler of this.stateHandlers) {
       handler(state)
     }
+
     if (this.connected) {
       for (const channel of this.channels.values()) {
         if (channel.managedSubscriptions > 0 && !channel.active) {

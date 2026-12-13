@@ -40,3 +40,12 @@ export interface SocketBroadcastMessage {
   via: 'local' | 'bus'
   delivered?: number
 }
+
+/** Any message published on one of the socket tracing channels. */
+export type SocketTracingMessage =
+  | SocketConnectMessage
+  | SocketDisconnectMessage
+  | SocketSubscribeMessage
+  | SocketUnsubscribeMessage
+  | SocketChannelMessage
+  | SocketBroadcastMessage

@@ -1,3 +1,4 @@
+import { TLSSocket } from 'node:tls'
 import type { SocketConfig, SocketUpgradeContext } from './types.js'
 import type { HttpContext } from '@adonisjs/core/http'
 import type { IncomingMessage } from 'node:http'
@@ -26,10 +27,10 @@ export class SocketUpgrader<User = unknown> {
   #path: string
 
   constructor(
-    private server: WebSocketServer,
-    private config: SocketConfig<User>['websocket'] | undefined,
-    private runWithHttpContext: SocketUpgradeContextRunner,
-    private reportError: (message: string, error: unknown) => void = () => {},
+    private readonly server: WebSocketServer,
+    private readonly config: SocketConfig<User>['websocket'] | undefined,
+    private readonly runWithHttpContext: SocketUpgradeContextRunner,
+    private readonly reportError: (message: string, error: unknown) => void,
   ) {
     this.#path = config?.path ?? DEFAULT_WEBSOCKET_PATH
   }
@@ -97,12 +98,8 @@ export class SocketUpgrader<User = unknown> {
       ?.split(',')[0]
       ?.trim()
 
-    const protocol =
-      forwardedProtocol === 'http' || forwardedProtocol === 'https'
-        ? forwardedProtocol
-        : (request.socket as typeof request.socket & { encrypted?: boolean }).encrypted
-          ? 'https'
-          : 'http'
+    const socketProtocol = request.socket instanceof TLSSocket ? 'https' : 'http'
+    const protocol = forwardedProtocol === 'http' || forwardedProtocol === 'https' ? forwardedProtocol : socketProtocol
 
     try {
       return origin === new URL(`${protocol}://${host}`).origin

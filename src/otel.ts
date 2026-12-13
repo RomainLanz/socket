@@ -3,6 +3,7 @@ import {
   SpanKind,
   SpanStatusCode,
   trace,
+  type Attributes,
   type Counter,
   type Span,
   type UpDownCounter,
@@ -24,6 +25,7 @@ import type {
   SocketConnectMessage,
   SocketDisconnectMessage,
   SocketSubscribeMessage,
+  SocketTracingMessage,
   SocketUnsubscribeMessage,
 } from './types/tracing_channels.js'
 import type { InstrumentationConfig } from '@opentelemetry/instrumentation'
@@ -38,11 +40,9 @@ export interface SocketInstrumentationConfig extends InstrumentationConfig {
   messagingSystem?: string
 }
 
-type AttributeValue = string | number | boolean
-
 export class SocketInstrumentation extends InstrumentationBase<SocketInstrumentationConfig> {
   protected subscribed = false
-  protected spans = new WeakMap<object, Span>()
+  protected spans = new WeakMap<SocketTracingMessage, Span>()
   protected connectHandlers?: TracingChannelSubscribers<SocketConnectMessage>
   protected disconnectHandlers?: TracingChannelSubscribers<SocketDisconnectMessage>
   protected subscribeHandlers?: TracingChannelSubscribers<SocketSubscribeMessage>
@@ -123,6 +123,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     if (this.subscribed !== undefined) {
       this.#unsubscribe()
     }
+
     super.disable()
   }
 
@@ -134,6 +135,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     if (this.subscribed) {
       return
     }
+
     if (!this.isEnabled()) {
       return
     }
@@ -230,18 +232,23 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     if (this.connectHandlers) {
       connectChannel.unsubscribe(this.connectHandlers)
     }
+
     if (this.disconnectHandlers) {
       disconnectChannel.unsubscribe(this.disconnectHandlers)
     }
+
     if (this.subscribeHandlers) {
       subscribeChannel.unsubscribe(this.subscribeHandlers)
     }
+
     if (this.unsubscribeHandlers) {
       unsubscribeChannel.unsubscribe(this.unsubscribeHandlers)
     }
+
     if (this.messageHandlers) {
       channelMessageChannel.unsubscribe(this.messageHandlers)
     }
+
     if (this.broadcastHandlers) {
       broadcastChannel.unsubscribe(this.broadcastHandlers)
     }
@@ -250,7 +257,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     this.spans = new WeakMap()
   }
 
-  #startSpan(message: object, name: string, kind: SpanKind, attributes: Record<string, AttributeValue> = {}) {
+  #startSpan(message: SocketTracingMessage, name: string, kind: SpanKind, attributes: Attributes = {}) {
     const span = this.tracer.startSpan(name, {
       kind,
       attributes: {
@@ -327,20 +334,19 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
 
   #handleBroadcastEnd(message: SocketBroadcastMessage) {
     const attributes = this.#broadcastAttributes(message)
+    const spanAttributes: Attributes = { ...attributes }
 
     this.#broadcastCounter.add(1, attributes)
 
     if (message.delivered !== undefined) {
       this.#broadcastDeliveryCounter.add(message.delivered, attributes)
+      spanAttributes['socket.broadcast.delivered'] = message.delivered
     }
 
-    this.#endSpan(message, {
-      ...attributes,
-      ...(message.delivered !== undefined ? { 'socket.broadcast.delivered': message.delivered } : {}),
-    })
+    this.#endSpan(message, spanAttributes)
   }
 
-  #recordError(message: object & { error: unknown }) {
+  #recordError(message: SocketTracingMessage & { error: unknown }) {
     const span = this.spans.get(message)
 
     if (!span) {
@@ -360,16 +366,12 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
 
   #endSpanWithOutcome(
     message: SocketSubscribeMessage | SocketUnsubscribeMessage | SocketChannelMessage,
-    attributes: Record<string, AttributeValue>,
+    attributes: Attributes,
   ) {
     this.#endSpan(message, attributes, message)
   }
 
-  #endSpan(
-    message: object,
-    attributes: Record<string, AttributeValue> = {},
-    outcome?: { ok?: boolean; error?: string },
-  ) {
+  #endSpan(message: SocketTracingMessage, attributes: Attributes = {}, outcome?: { ok?: boolean; error?: string }) {
     const span = this.spans.get(message)
 
     if (!span) {
@@ -392,8 +394,8 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     this.spans.delete(message)
   }
 
-  #broadcastAttributes(message: SocketBroadcastMessage): Record<string, AttributeValue> {
-    const attributes: Record<string, AttributeValue> = {
+  #broadcastAttributes(message: SocketBroadcastMessage) {
+    const attributes: Attributes = {
       'messaging.operation.name': 'publish',
       'messaging.operation.type': 'send',
       'messaging.event.name': message.event,
@@ -404,6 +406,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
     if (message.channel) {
       attributes['messaging.destination.name'] = message.channel
     }
+
     if (message.except) {
       attributes['socket.broadcast.except_count'] = message.except.length
     }

@@ -261,6 +261,7 @@ test.group('socket provider', () => {
     if (!result.success) {
       throw result.cause
     }
+
     assert.isTrue(result.success)
     assert.lengthOf(resolvedDependencies, 2)
     assert.instanceOf(resolvedDependencies[0], MiddlewareDependency)
@@ -744,6 +745,7 @@ test.group('socket provider', () => {
       if (socket) {
         await socket.close().catch(() => {})
       }
+
       await closeHttpServer(httpServer).catch(() => {})
       await termination?.catch(() => {})
     }

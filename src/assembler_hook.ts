@@ -20,19 +20,22 @@ interface Handler {
   event: string
   method: string
 }
+
 interface Channel {
   pattern: string
   bindablePattern: BindableChannelPattern
   importPath: string
   handlers: Handler[]
 }
+
 interface ChannelImports {
   decoratorImports: Set<string>
   decoratorNamespaces: Set<string>
   baseChannelImports: Set<string>
   socketNamespaces: Set<string>
 }
-type SocketAssemblerHook = Extract<CommonHooks['init'][number], { run: (...args: any[]) => any }>
+
+type SocketAssemblerHook = Extract<CommonHooks['init'][number], { run: (...args: never[]) => unknown }>
 
 function quote(value: string) {
   return `'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`
@@ -98,23 +101,26 @@ function collectChannelImports(source: TypeScript.SourceFile): ChannelImports {
 
     const bindings = statement.importClause?.namedBindings
 
-    if (bindings && ts.isNamedImports(bindings)) {
-      for (const binding of bindings.elements) {
-        const importedName = (binding.propertyName ?? binding.name).text
+    if (bindings && ts.isNamespaceImport(bindings)) {
+      const namespaces = module === '@rlanz/socket/decorators' ? decoratorNamespaces : socketNamespaces
+      namespaces.add(bindings.name.text)
 
-        if (module === '@rlanz/socket/decorators' && importedName === 'onMessage') {
-          decoratorImports.add(binding.name.text)
-        }
+      continue
+    }
 
-        if (module === '@rlanz/socket' && importedName === 'BaseChannel') {
-          baseChannelImports.add(binding.name.text)
-        }
+    if (!bindings || !ts.isNamedImports(bindings)) {
+      continue
+    }
+
+    for (const binding of bindings.elements) {
+      const importedName = (binding.propertyName ?? binding.name).text
+
+      if (module === '@rlanz/socket/decorators' && importedName === 'onMessage') {
+        decoratorImports.add(binding.name.text)
       }
-    } else if (bindings && ts.isNamespaceImport(bindings)) {
-      if (module === '@rlanz/socket/decorators') {
-        decoratorNamespaces.add(bindings.name.text)
-      } else {
-        socketNamespaces.add(bindings.name.text)
+
+      if (module === '@rlanz/socket' && importedName === 'BaseChannel') {
+        baseChannelImports.add(binding.name.text)
       }
     }
   }
@@ -143,6 +149,7 @@ function findChannelClass(source: TypeScript.SourceFile, filePath: string): Type
   if (!channelClass) {
     fail(filePath, 'a default-exported channel class was not found')
   }
+
   if (channelClass.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AbstractKeyword)) {
     fail(filePath, 'the default-exported channel class must not be abstract')
   }
@@ -157,15 +164,20 @@ function directlyExtendsBaseChannel(channelClass: TypeScript.ClassDeclaration, i
 
   const extendsExpression = extendsType?.expression
 
-  return !!(
-    (extendsExpression &&
-      ts.isIdentifier(extendsExpression) &&
-      imports.baseChannelImports.has(extendsExpression.text)) ||
-    (extendsExpression &&
-      ts.isPropertyAccessExpression(extendsExpression) &&
-      ts.isIdentifier(extendsExpression.expression) &&
-      imports.socketNamespaces.has(extendsExpression.expression.text) &&
-      extendsExpression.name.text === 'BaseChannel')
+  if (!extendsExpression) {
+    return false
+  }
+
+  if (ts.isIdentifier(extendsExpression)) {
+    return imports.baseChannelImports.has(extendsExpression.text)
+  }
+
+  if (!ts.isPropertyAccessExpression(extendsExpression) || !ts.isIdentifier(extendsExpression.expression)) {
+    return false
+  }
+
+  return (
+    imports.socketNamespaces.has(extendsExpression.expression.text) && extendsExpression.name.text === 'BaseChannel'
   )
 }
 
@@ -193,12 +205,12 @@ function onMessageCall(
   if (ts.isIdentifier(callee) && imports.decoratorImports.has(callee.text)) {
     return expression
   }
-  if (
-    ts.isPropertyAccessExpression(callee) &&
-    ts.isIdentifier(callee.expression) &&
-    imports.decoratorNamespaces.has(callee.expression.text) &&
-    callee.name.text === 'onMessage'
-  ) {
+
+  if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) {
+    return
+  }
+
+  if (imports.decoratorNamespaces.has(callee.expression.text) && callee.name.text === 'onMessage') {
     return expression
   }
 }
@@ -232,9 +244,11 @@ function inspectHandlers(
       if (!name || !ts.isIdentifier(method.name)) {
         fail(filePath, '@onMessage methods must be named')
       }
+
       if (!isPublic(method)) {
         fail(filePath, `decorated handler method ${name} must be public`)
       }
+
       validateHandlerMethod(filePath, method, name)
 
       if (handlers.some((handler) => handler.event === event)) {
@@ -330,9 +344,11 @@ export function generateSocketRegistry(options: SocketAssemblerHookOptions = {})
           for (const diagnostic of diagnostics) {
             buffer.writeLine(`// [socket] ${diagnostic}`)
           }
+
           if (diagnostics.length) {
             buffer.writeLine('')
           }
+
           buffer.writeLine('export interface AppSocket {').indent()
           buffer.writeLine('readonly channels: {').indent()
 
@@ -382,6 +398,7 @@ export function generateSocketRegistry(options: SocketAssemblerHookOptions = {})
           if (filePaths.length) {
             buffer.writeLine('')
           }
+
           buffer.writeLine(
             `export const socketChannels = [${filePaths.map((_filePath, index) => `Channel${index}`).join(', ')}] as const`,
           )

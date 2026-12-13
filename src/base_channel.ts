@@ -82,6 +82,7 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
   /**
    * Middlewares to run before subscription.
    */
+  // oxlint-disable-next-line typescript/no-explicit-any -- middleware is written for the channel's own User
   static middlewares?: Middleware<any>[]
 
   /**
@@ -171,11 +172,10 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
    * Called by SocketService. Do not override.
    */
   async $handleMessage(socket: AuthenticatedSocket<User>, event: string, data: unknown): Promise<unknown> {
-    const handlers = getDecoratedChannelHandlers<User>(this)
-    const handler = handlers[event]
+    const handler = getDecoratedChannelHandlers<User>(this)[event]
 
-    if (typeof handler === 'function') {
-      return Reflect.apply(handler, this, [socket, data])
+    if (handler) {
+      return handler(socket, data)
     }
 
     throw new SocketResponseError(`Unknown channel event: ${event}`)
@@ -205,6 +205,7 @@ export class BaseChannel<User = unknown, ServerEvents = Record<never, never>> {
 }
 
 /** Constructor for any BaseChannel specialization, including container-injected dependencies. */
+// oxlint-disable typescript/no-explicit-any -- each channel has its own User, dependencies, and events
 export interface BaseChannelConstructor {
   new (...args: any[]): BaseChannel<any, any>
   readonly name: string
@@ -212,3 +213,7 @@ export interface BaseChannelConstructor {
   options?: ChannelOptions
   middlewares?: Middleware<any>[]
 }
+// oxlint-enable typescript/no-explicit-any
+
+/** A channel instance, whatever its User and server events. */
+export type ChannelInstance = InstanceType<BaseChannelConstructor>

@@ -1,8 +1,8 @@
-import type { BaseChannel } from './base_channel.js'
+import type { ChannelInstance } from './base_channel.js'
 
 export interface StoredChannelSubscription {
   channelName: string
-  instance: BaseChannel<any, any>
+  instance: ChannelInstance
   paramValues: string[]
 }
 
@@ -22,17 +22,13 @@ export class ChannelSubscriptionStorage {
   }
 
   set(socketId: string, channelName: string, subscription: StoredChannelSubscription): void {
-    if (!this.#subscriptions.has(socketId)) {
-      this.#subscriptions.set(socketId, new Map())
-    }
+    const subscriptions = this.#subscriptions.get(socketId) ?? new Map<string, StoredChannelSubscription>()
+    subscriptions.set(channelName, subscription)
+    this.#subscriptions.set(socketId, subscriptions)
 
-    this.#subscriptions.get(socketId)!.set(channelName, subscription)
-
-    if (!this.#subscribers.has(channelName)) {
-      this.#subscribers.set(channelName, new Set())
-    }
-
-    this.#subscribers.get(channelName)!.add(socketId)
+    const subscribers = this.#subscribers.get(channelName) ?? new Set<string>()
+    subscribers.add(socketId)
+    this.#subscribers.set(channelName, subscribers)
   }
 
   delete(socketId: string, channelName: string): void {

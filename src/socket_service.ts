@@ -356,6 +356,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (this.#lifecycle.status === 'ready') {
       return this.#lifecycle.runtime
     }
+
     if (this.#lifecycle.status !== 'failed') {
       return undefined
     }
@@ -365,9 +366,11 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (!resources) {
       return undefined
     }
+
     if (resources.kind === 'runtime') {
       return resources
     }
+
     return resources.runtime
   }
 
@@ -377,9 +380,11 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (!resources) {
       return undefined
     }
+
     if (resources.kind === 'runtime') {
       return resources.channelSubscriptions
     }
+
     return resources.runtime?.channelSubscriptions ?? resources.channelSubscriptions
   }
 
@@ -389,9 +394,11 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (!resources) {
       return undefined
     }
+
     if (resources.kind === 'runtime') {
       return resources.bus
     }
+
     return resources.runtime?.bus ?? resources.bus
   }
 
@@ -405,6 +412,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (!bus) {
       return Promise.resolve()
     }
+
     if (operation.busCloseAfterStart) {
       return operation.busCloseAfterStart
     }
@@ -708,14 +716,15 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
         }
 
         await subscribeChannel.tracePromise(async () => {
-          let result = await this.#channelSubscriptions?.subscribe(socket, message.channel)
+          const subscriptions = this.#channelSubscriptions
+          let result = await subscriptions?.subscribe(socket, message.channel)
           let reply = Reply.fromSubscribeResult(message.id, result).toFrame()
 
           // The client reports an ack too big to send as a failed subscribe,
           // so the new subscription is rolled back, leave hooks included,
           // before the error ack.
-          if (result?.created && this.#exceedsOutboundPayload(serializeFrame(reply))) {
-            await this.#channelSubscriptions!.leave(socket, message.channel)
+          if (subscriptions && result?.created && this.#exceedsOutboundPayload(serializeFrame(reply))) {
+            await subscriptions.leave(socket, message.channel)
             result = { created: false, ack: { ok: false, error: RESPONSE_TOO_BIG } }
             reply = Reply.fromSubscribeResult(message.id, result).toFrame()
           }
@@ -770,7 +779,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     socket: AuthenticatedSocket<User>,
     message: Extract<TransportMessage, { type: 'message' | 'whisper' }>,
   ): Promise<void> {
-    const payload = message.toChannelMessage()
+    const payload = message.payload
 
     const traceMessage: SocketChannelMessage = {
       socketId: socket.id,
@@ -799,11 +808,17 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       return { ok: false, error: `Invalid channel ${type}` }
     }
 
-    if (type === 'message') {
-      return this.#channelSubscriptions!.handleMessage(socket, payload)
+    const subscriptions = this.#channelSubscriptions
+
+    if (!subscriptions) {
+      return { ok: false, error: 'Not subscribed' }
     }
 
-    return this.#channelSubscriptions!.relayWhisper(socket, payload)
+    if (type === 'message') {
+      return subscriptions.handleMessage(socket, payload)
+    }
+
+    return subscriptions.relayWhisper(socket, payload)
   }
 
   #wrapSocket(connection: WebSocket, upgrade: AcceptedUpgrade<User>): AuthenticatedSocket<User> {
@@ -918,6 +933,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       if (frame.type !== 'ack') {
         return false
       }
+
       // A dropped acknowledgement would leave the client waiting for its timeout.
       serializedFrame = serializeFrame(Reply.error(frame.id, RESPONSE_TOO_BIG).toFrame())
 
@@ -973,6 +989,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (this.#exceedsOutboundPayload(serializedFrame)) {
       return 0
     }
+
     const frame = Buffer.from(serializedFrame)
 
     const recipients =
@@ -996,12 +1013,19 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   }
 
   #configurePresenceFetcher(bus: SocketBus | null | undefined): void {
-    if (!this.#presenceManager || !bus) {
+    const presenceManager = this.#presenceManager
+
+    if (!presenceManager || !bus) {
       return
     }
 
-    this.#presenceManager.setSocketFetcher(async (channel) => {
-      return [...this.#presenceManager!.getLocalSockets(channel), ...(await bus.fetchPresenceSockets(channel))]
+    presenceManager.setSocketFetcher(async (channel) => {
+      // Read local sockets before awaiting the bus: when a member's other socket leaves
+      // meanwhile, the joining socket still sees the member and skips onMemberJoin.
+      const localSockets = presenceManager.getLocalSockets(channel)
+      const remoteSockets = await bus.fetchPresenceSockets(channel)
+
+      return [...localSockets, ...remoteSockets]
     })
   }
 
@@ -1092,15 +1116,18 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
   }
 
   health(): SocketHealthSnapshot {
-    const error = this.#lifecycle.status === 'failed' ? this.#lifecycle.error : undefined
-
-    return {
+    const snapshot: SocketHealthSnapshot = {
       status: this.#lifecycle.status,
       ready: this.ready,
       connections: this.#sockets.size,
       channels: this.#channelSubscriptions?.channelsCount ?? 0,
-      ...(error ? { lastError: error.message } : {}),
     }
+
+    if (this.#lifecycle.status === 'failed' && this.#lifecycle.error) {
+      snapshot.lastError = this.#lifecycle.error.message
+    }
+
+    return snapshot
   }
 
   #startHeartbeat(config: { interval: number; timeout: number } | null): void {
@@ -1204,6 +1231,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (!runtime) {
       return Promise.resolve()
     }
+
     if (runtime.webSocketsClose) {
       return runtime.webSocketsClose
     }
@@ -1217,7 +1245,8 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
 
     const close = (async () => {
       const errors = await this.#closeSockets(deadline, code, reason)
-      errors.push(...(await this.#finishServerClose(serverClose, deadline)))
+      const serverErrors = await this.#finishServerClose(serverClose, deadline)
+      errors.push(...serverErrors)
       this.#throwCloseErrors(errors)
     })()
 
@@ -1232,14 +1261,9 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (lifecycle.status === 'stopped') {
       return Promise.resolve()
     }
+
     if (lifecycle.status === 'stopping') {
       return lifecycle.close
-    }
-    if (lifecycle.status === 'failed' && lifecycle.close) {
-      return lifecycle.close
-    }
-    if (lifecycle.status === 'failed' && !lifecycle.resources) {
-      return Promise.resolve()
     }
 
     if (lifecycle.status === 'starting') {
@@ -1250,7 +1274,15 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
       return this.#startClose(lifecycle.runtime)
     }
 
-    return this.#startClose(lifecycle.resources!, undefined, lifecycle.error)
+    if (lifecycle.close) {
+      return lifecycle.close
+    }
+
+    if (!lifecycle.resources) {
+      return Promise.resolve()
+    }
+
+    return this.#startClose(lifecycle.resources, undefined, lifecycle.error)
   }
 
   #startClose(
@@ -1264,6 +1296,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (resources.kind === 'boot') {
       resources.closeRequested = true
     }
+
     this.#lifecycle = preservedError
       ? { status: 'failed', error: preservedError, resources, close }
       : { status: 'stopping', resources, close }
@@ -1306,6 +1339,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (!runtime) {
       return Promise.resolve(null)
     }
+
     if (runtime.serverClose) {
       return runtime.serverClose
     }
@@ -1337,6 +1371,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (finalizations.length === 0) {
       return []
     }
+
     const results = await settleBeforeDeadline(Promise.allSettled(finalizations), deadline)
 
     if (results === null) {
@@ -1397,6 +1432,7 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     if (result.status === 'rejected' || !result.value) {
       return []
     }
+
     return [result.value]
   }
 
@@ -1441,8 +1477,10 @@ export class SocketService<User = unknown> extends Emittery<SocketEvents<User>> 
     this.#cleanup(channelSubscriptions)
     this.#presenceManager?.setSocketFetcher(null)
 
-    errors.push(...(await this.#closeBus(resources, bus, deadline)))
-    errors.push(...(await this.#finishServerClose(serverClose, deadline)))
+    const busErrors = await this.#closeBus(resources, bus, deadline)
+    errors.push(...busErrors)
+    const serverErrors = await this.#finishServerClose(serverClose, deadline)
+    errors.push(...serverErrors)
 
     this.#throwCloseErrors(errors)
   }

@@ -1,7 +1,12 @@
 import { Container, type ContainerResolver } from '@adonisjs/core/container'
 import { RouteTable } from '@boringnode/route-matcher'
 import MiddlewareStack from '@poppinss/middleware'
-import { SocketResponseError, type BaseChannel, type BaseChannelConstructor } from './base_channel.js'
+import {
+  SocketResponseError,
+  type BaseChannel,
+  type BaseChannelConstructor,
+  type ChannelInstance,
+} from './base_channel.js'
 import { ChannelPattern, normalizeChannelParams } from './channel_pattern.js'
 import type { AuthenticatedSocket, ChannelMatch, Middleware, MiddlewareContext } from './types.js'
 
@@ -13,7 +18,13 @@ interface RegisteredChannel {
 
 export type ResolverFactory = () => ContainerResolver<never>
 
-export type ChannelFactory = (channel: BaseChannelConstructor) => BaseChannel<any> | Promise<BaseChannel<any>>
+export type ChannelFactory = (channel: BaseChannelConstructor) => ChannelInstance | Promise<ChannelInstance>
+
+/** Builds channels without a container, for standalone use and tests. */
+const constructChannel: ChannelFactory = (channel) => new channel()
+
+/** Resolves class middleware from an empty container, for standalone use and tests. */
+const createStandaloneResolver: ResolverFactory = () => new Container().createResolver()
 
 /**
  * Matches channel names against registered patterns.
@@ -33,8 +44,8 @@ export class ChannelRouter {
   #routes = new RouteTable<RegisteredChannel>({ precedence: 'specificity' })
 
   constructor(
-    private makeChannel: ChannelFactory = (channel) => new channel(),
-    private readonly createResolver: ResolverFactory = () => new Container().createResolver(),
+    private readonly makeChannel: ChannelFactory = constructChannel,
+    private readonly createResolver: ResolverFactory = createStandaloneResolver,
   ) {}
 
   /**

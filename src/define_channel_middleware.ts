@@ -5,6 +5,13 @@ type LazyMiddleware = () => Promise<{ default: ChannelMiddlewareAsClass }>
 
 type MiddlewareOf<Reference extends LazyMiddleware> = Awaited<ReturnType<Reference>>['default']
 
+/** One function per named middleware, taking the arguments its handle method accepts. */
+export type NamedChannelMiddleware<Collection extends Record<string, LazyMiddleware>> = {
+  [Name in keyof Collection]: (
+    ...args: ChannelMiddlewareArgs<MiddlewareOf<Collection[Name]>>
+  ) => ParsedChannelMiddleware
+}
+
 /**
  * Defines named channel middleware, the same way `router.named` defines HTTP middleware.
  * Each entry becomes a function that channels call in `static middlewares`.
@@ -22,18 +29,14 @@ type MiddlewareOf<Reference extends LazyMiddleware> = Awaited<ReturnType<Referen
  */
 export function defineChannelMiddleware<Collection extends Record<string, LazyMiddleware>>(
   collection: Collection,
-): {
-  [Name in keyof Collection]: (
-    ...args: ChannelMiddlewareArgs<MiddlewareOf<Collection[Name]>>
-  ) => ParsedChannelMiddleware
-} {
-  const named: Record<string, (args?: unknown) => ParsedChannelMiddleware> = {}
-
-  for (const [name, reference] of Object.entries(collection)) {
+): NamedChannelMiddleware<Collection>
+export function defineChannelMiddleware(collection: Record<string, LazyMiddleware>) {
+  const entries = Object.entries(collection).map(([name, reference]) => {
     const handler = moduleImporter(reference, 'handle').toHandleMethod()
+    const middleware = (args?: unknown): ParsedChannelMiddleware => ({ ...handler, name, reference, args })
 
-    named[name] = (args) => ({ ...handler, name, reference, args })
-  }
+    return [name, middleware] as const
+  })
 
-  return named as ReturnType<typeof defineChannelMiddleware<Collection>>
+  return Object.fromEntries(entries)
 }

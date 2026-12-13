@@ -1,5 +1,8 @@
 import { ChannelPatternSyntax } from './channel_pattern_syntax.js'
 
+/** Values for a pattern's parameters, keyed by parameter name. */
+export type ChannelParameterValues = Readonly<Record<string, unknown>>
+
 export interface BindableChannelParameter {
   readonly name: string
   readonly optional: boolean
@@ -128,7 +131,7 @@ export class BindableChannelPattern extends ChannelPatternSyntax {
   /**
    * Bind all required parameters and return one concrete channel name.
    */
-  bind(parameters: object = {}): string {
+  bind(parameters: ChannelParameterValues = {}): string {
     if (this.canonicalPattern === '/') {
       return '/'
     }
@@ -141,7 +144,7 @@ export class BindableChannelPattern extends ChannelPatternSyntax {
         continue
       }
 
-      const value = Reflect.get(parameters, segment.name) as unknown
+      const value = parameters[segment.name]
 
       // Omit only an optional parameter. All other segments need one value.
       if (value === undefined && segment.optional) {

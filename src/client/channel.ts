@@ -13,8 +13,6 @@ import type {
 
 const CLIENT_EVENT_PREFIX = 'client:'
 
-type Callable = (...args: never[]) => unknown
-
 /**
  * Represents a subscribed channel.
  * Chainable API inspired by Laravel Echo.
@@ -85,8 +83,8 @@ export class Channel<Contract> {
   /**
    * Event handlers grouped by event type.
    */
-  #eventHandlers = new Map<string, Set<Callable>>()
-  #managedEventHandlers = new Map<string, Set<Callable>>()
+  #eventHandlers = new Map<string, Set<EventHandler<never>>>()
+  #managedEventHandlers = new Map<string, Set<EventHandler<never>>>()
 
   /**
    * Current presence data.
@@ -200,8 +198,8 @@ export class Channel<Contract> {
     event: Event,
     handler: EventHandler<ServerMap<Contract>[Event]>,
   ): this
-  listen(event: string, handler: EventHandler<any>): this {
-    const handlers = this.#eventHandlers.get(event) ?? new Set<Callable>()
+  listen(event: string, handler: EventHandler<never>): this {
+    const handlers = this.#eventHandlers.get(event) ?? new Set<EventHandler<never>>()
     handlers.add(handler)
     this.#eventHandlers.set(event, handlers)
 
@@ -221,7 +219,7 @@ export class Channel<Contract> {
     event: Event,
     handler?: EventHandler<ServerMap<Contract>[Event]>,
   ): this
-  stopListening(event: string, handler?: EventHandler<any>): this {
+  stopListening(event: string, handler?: EventHandler<never>): this {
     if (handler) {
       this.#eventHandlers.get(event)?.delete(handler)
     } else {
@@ -232,14 +230,14 @@ export class Channel<Contract> {
   }
 
   /** Registers a lifecycle-owned event handler. @internal */
-  $listen(event: string, handler: EventHandler<any>): void {
-    const handlers = this.#managedEventHandlers.get(event) ?? new Set<Callable>()
+  $listen(event: string, handler: EventHandler<never>): void {
+    const handlers = this.#managedEventHandlers.get(event) ?? new Set<EventHandler<never>>()
     handlers.add(handler)
     this.#managedEventHandlers.set(event, handlers)
   }
 
   /** Removes a lifecycle-owned event handler. @internal */
-  $stopListening(event: string, handler: EventHandler<any>): void {
+  $stopListening(event: string, handler: EventHandler<never>): void {
     const handlers = this.#managedEventHandlers.get(event)
     handlers?.delete(handler)
 
@@ -252,7 +250,7 @@ export class Channel<Contract> {
    * Listens for a client event whispered by another channel member.
    */
   listenForWhisper<T = unknown>(event: string, handler: EventHandler<T>): this {
-    const handlers = this.#eventHandlers.get(`${CLIENT_EVENT_PREFIX}${event}`) ?? new Set<Callable>()
+    const handlers = this.#eventHandlers.get(`${CLIENT_EVENT_PREFIX}${event}`) ?? new Set<EventHandler<never>>()
     handlers.add(handler)
     this.#eventHandlers.set(`${CLIENT_EVENT_PREFIX}${event}`, handlers)
 
@@ -270,6 +268,7 @@ export class Channel<Contract> {
     } else {
       this.#eventHandlers.delete(name)
     }
+
     return this
   }
 
@@ -294,12 +293,9 @@ export class Channel<Contract> {
   }
 
   /** Acquires subscription intent without overriding a direct consumer. @internal */
-  $acquire(options: SubscribeOptions = {}): {
-    ready: Promise<Channel<Contract>>
-    release: () => Promise<void>
-  } {
+  $acquire(options: SubscribeOptions = {}) {
     this.#managedSubscriptions++
-    const ready = this.#transport.connected ? this.#ensureSubscribed(options) : Promise.resolve(this)
+    const ready = this.#transport.connected ? this.#ensureSubscribed(options) : Promise.resolve<Channel<Contract>>(this)
     let released = false
 
     return {
@@ -367,6 +363,7 @@ export class Channel<Contract> {
       if (this.#remoteSynchronization !== synchronization) {
         return
       }
+
       this.#remoteSynchronization = { status: 'waitingForReconnect' }
       this.#resetConnectionState()
       synchronization.pending.reject(new Error(`Subscribe timeout for channel: ${this.name}`))
@@ -380,6 +377,7 @@ export class Channel<Contract> {
         if (this.#remoteSynchronization !== synchronization) {
           return
         }
+
         clearTimeout(timer)
 
         if (!response.ok) {
@@ -396,12 +394,14 @@ export class Channel<Contract> {
         if (presence) {
           this.#handleInitialPresence(presence)
         }
+
         synchronization.pending.resolve(this)
       },
       (error) => {
         if (this.#remoteSynchronization !== synchronization) {
           return
         }
+
         clearTimeout(timer)
         this.#remoteSynchronization = synchronization.connected
           ? { status: 'subscriptionUncertain' }
@@ -451,6 +451,7 @@ export class Channel<Contract> {
     if (this.subscribed) {
       return Promise.resolve()
     }
+
     if (this.#remoteSynchronization.status === 'unsubscribing') {
       return this.#remoteSynchronization.promise
     }
@@ -507,6 +508,7 @@ export class Channel<Contract> {
       if (this.#remoteSynchronization !== synchronization) {
         return
       }
+
       terminalSynchronization = remoteMayRemain ? { status: 'remoteSubscriptionUncertain' } : { status: 'idle' }
       this.#remoteSynchronization = terminalSynchronization
       this.#resetConnectionState()
@@ -617,11 +619,13 @@ export class Channel<Contract> {
       if (!this.active) {
         return
       }
+
       const presenceData = ClientPresenceSnapshot.fromTransport(data, this.name)
 
       if (!presenceData) {
         return
       }
+
       this.#handlePresenceUpdate(presenceData)
     }
 
@@ -633,6 +637,7 @@ export class Channel<Contract> {
       if (status !== 'active' && status !== 'subscribing') {
         return
       }
+
       if (!data || typeof data !== 'object') {
         return
       }
@@ -644,9 +649,10 @@ export class Channel<Contract> {
       }
 
       const handlers = this.#eventHandlers.get(payload.event)
-      handlers?.forEach((handler) => callClientHandler(handler, payload.data))
+      // Event data comes from the server unparsed: each handler's type is its caller's promise.
+      handlers?.forEach((handler) => callClientHandler(handler as EventHandler<unknown>, payload.data))
       const managedHandlers = this.#managedEventHandlers.get(payload.event)
-      managedHandlers?.forEach((handler) => callClientHandler(handler, payload.data))
+      managedHandlers?.forEach((handler) => callClientHandler(handler as EventHandler<unknown>, payload.data))
     }
 
     this.#transport.onInternal(`channel:${this.name}:event`, this.#boundEventHandler)

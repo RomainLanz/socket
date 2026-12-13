@@ -1,8 +1,16 @@
+import { isRecord } from '../shared_types.js'
 import type { PresenceUser } from './types.js'
 
 export interface ClientPresenceDiff {
   readonly joining: readonly PresenceUser[]
   readonly leaving: readonly PresenceUser[]
+}
+
+/**
+ * Checks that a transport user has an ID and one transport timestamp.
+ */
+function isPresenceUser(value: unknown): value is PresenceUser {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.joinedAt === 'string'
 }
 
 /**
@@ -26,40 +34,33 @@ export class ClientPresenceSnapshot {
    * Validate one transport snapshot for the expected channel.
    */
   static fromTransport(value: unknown, expectedChannel: string): ClientPresenceSnapshot | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    if (!isRecord(value)) {
       return null
     }
 
-    const data = value as Record<string, unknown>
+    const { channel, users: candidates, count } = value
 
     // The transport count must be an integer and must match the user list.
-    if (
-      data.channel !== expectedChannel ||
-      !Array.isArray(data.users) ||
-      !Number.isInteger(data.count) ||
-      data.count !== data.users.length
-    ) {
+    const isConsistent =
+      channel === expectedChannel && Array.isArray(candidates) && Number.isInteger(count) && count === candidates.length
+
+    if (!isConsistent) {
       return null
     }
 
     const users: PresenceUser[] = []
     const userIds = new Set<string>()
 
-    for (const candidate of data.users) {
+    for (const candidate of candidates) {
       // Each user needs a unique ID and one transport timestamp.
-      if (
-        !candidate ||
-        typeof candidate !== 'object' ||
-        Array.isArray(candidate) ||
-        typeof candidate.id !== 'string' ||
-        typeof candidate.joinedAt !== 'string' ||
-        userIds.has(candidate.id)
-      ) {
+      const isNewUser = isPresenceUser(candidate) && !userIds.has(candidate.id)
+
+      if (!isNewUser) {
         return null
       }
 
       userIds.add(candidate.id)
-      users.push(candidate as PresenceUser)
+      users.push(candidate)
     }
 
     return new ClientPresenceSnapshot(users)

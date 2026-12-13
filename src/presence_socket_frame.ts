@@ -1,4 +1,5 @@
 import { PRESENCE_DATA_KEY, type PresenceSocket, type PresenceUser } from './presence_manager.js'
+import { isRecord } from './shared_types.js'
 import type { Serializable } from '@boringnode/bus/types/core'
 
 interface SerializablePresenceUser {
@@ -54,34 +55,28 @@ export class PresenceSocketFrame {
    * Validate one transport value and restore its presence timestamps.
    */
   static fromTransport(value: unknown): PresenceSocketFrame | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    if (!isRecord(value)) {
       return null
     }
-
-    const transport = value as Record<string, unknown>
 
     // A valid frame needs a socket ID and one object for socket data.
-    if (
-      typeof transport.id !== 'string' ||
-      !transport.data ||
-      typeof transport.data !== 'object' ||
-      Array.isArray(transport.data)
-    ) {
+    const { id, data } = value
+
+    if (typeof id !== 'string' || !isRecord(data)) {
       return null
     }
 
-    const data = transport.data as Record<string, unknown>
     const presence = data[PRESENCE_DATA_KEY]
 
     // A socket can have no presence entries.
     if (presence === undefined) {
-      return new PresenceSocketFrame(transport as SerializablePresenceSocket, {
-        id: transport.id,
+      return new PresenceSocketFrame(value as SerializablePresenceSocket, {
+        id,
         data: { ...data },
       })
     }
 
-    if (!presence || typeof presence !== 'object' || Array.isArray(presence)) {
+    if (!isRecord(presence)) {
       return null
     }
 
@@ -89,26 +84,22 @@ export class PresenceSocketFrame {
     const restoredPresence: Record<string, PresenceUser> = {}
 
     for (const [channel, candidate] of Object.entries(presence)) {
-      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      if (!isRecord(candidate)) {
         return null
       }
 
-      const user = candidate as Record<string, unknown>
+      const { id: userId, joinedAt } = candidate
 
-      if (typeof user.id !== 'string' || typeof user.joinedAt !== 'string' || Number.isNaN(Date.parse(user.joinedAt))) {
+      if (typeof userId !== 'string' || typeof joinedAt !== 'string' || Number.isNaN(Date.parse(joinedAt))) {
         return null
       }
 
       // Keep custom fields. Restore only the presence timestamp.
-      restoredPresence[channel] = {
-        ...user,
-        id: user.id,
-        joinedAt: new Date(user.joinedAt),
-      }
+      restoredPresence[channel] = { ...candidate, id: userId, joinedAt: new Date(joinedAt) }
     }
 
-    return new PresenceSocketFrame(transport as SerializablePresenceSocket, {
-      id: transport.id,
+    return new PresenceSocketFrame(value as SerializablePresenceSocket, {
+      id,
       data: {
         ...data,
         [PRESENCE_DATA_KEY]: restoredPresence,

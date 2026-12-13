@@ -107,7 +107,7 @@ export class PresenceManager {
    */
   async snapshot(channel: string): Promise<PresenceData> {
     if (this.#fetchSockets) {
-      return this.#getFromSockets(channel)
+      return this.#getFromSockets(this.#fetchSockets, channel)
     }
 
     return this.#localSnapshot(channel)
@@ -173,8 +173,11 @@ export class PresenceManager {
     return this.#createSnapshot(channel, Array.from(this.#presence.get(channel)?.entries() ?? []))
   }
 
-  async #getFromSockets(channel: string): Promise<PresenceData> {
-    const sockets = await this.#fetchSockets!(channel)
+  async #getFromSockets(
+    fetchSockets: (channel: string) => Promise<PresenceSocket[]>,
+    channel: string,
+  ): Promise<PresenceData> {
+    const sockets = await fetchSockets(channel)
 
     const users = sockets.flatMap((socket): Array<[string, PresenceUser]> => {
       const user = socket.data?.[PRESENCE_DATA_KEY]?.[channel]

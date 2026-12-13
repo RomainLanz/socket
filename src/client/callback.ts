@@ -1,5 +1,3 @@
-type Callable = (...args: never[]) => unknown
-
 export function reportClientError(error: unknown): void {
   try {
     const reportError = (globalThis as typeof globalThis & { reportError?: (error: unknown) => void }).reportError
@@ -14,9 +12,12 @@ export function reportClientError(error: unknown): void {
   }
 }
 
-export function callClientHandler(handler: Callable, data?: unknown): void {
+/**
+ * Calls an application callback without letting its error or rejected promise reach the socket.
+ */
+export function callClientHandler<Data>(handler: (data: Data) => unknown, data: Data): void {
   try {
-    const result = Reflect.apply(handler, undefined, [data])
+    const result = handler(data)
 
     if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
       void Promise.resolve(result).catch(reportClientError)

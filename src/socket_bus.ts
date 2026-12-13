@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { Bus } from '@boringnode/bus'
 import { parseDuration, toMilliseconds, type Duration } from './duration.js'
 import { PresenceSocketFrame, type SerializablePresenceSocket } from './presence_socket_frame.js'
+import { isRecord } from './shared_types.js'
 import type { PresenceSocket } from './presence_manager.js'
 import type { Serializable, TransportFactory } from '@boringnode/bus/types/core'
 
@@ -130,24 +131,27 @@ type ParsedSocketBusMessage =
   | ParsedPresenceSocketsResponseMessage
 
 function parseBusMessage(payload: unknown): ParsedSocketBusMessage | null {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+  if (!isRecord(payload)) {
     return null
   }
 
-  const message = payload as Record<string, unknown>
+  const message = payload
 
   if (typeof message.origin !== 'string') {
     return null
   }
 
   switch (message.type) {
-    case 'channel:event':
-      return typeof message.channel === 'string' &&
+    case 'channel:event': {
+      const isChannelEvent =
+        typeof message.channel === 'string' &&
         typeof message.event === 'string' &&
         Array.isArray(message.except) &&
         message.except.every((socketId) => typeof socketId === 'string')
-        ? (message as ChannelEventMessage)
-        : null
+
+      return isChannelEvent ? (message as ChannelEventMessage) : null
+    }
+
     case 'broadcast:event':
       return typeof message.event === 'string' ? (message as BroadcastEventMessage) : null
     case 'presence:sockets:request':
@@ -183,7 +187,7 @@ export class SocketBus {
 
   constructor(
     transport: SocketTransportConfig,
-    private handlers: SocketBusHandlers,
+    private readonly handlers: SocketBusHandlers,
   ) {
     this.#channel = transport.channel ?? DEFAULT_CHANNEL
     this.#presenceTimeout =

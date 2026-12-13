@@ -23,6 +23,7 @@ import {
   type FrameworkStaticChannelPattern,
 } from './framework.js'
 import { buildChannelName, type Socket } from './socket.js'
+import type { ChannelParameterValues } from '../bindable_channel_pattern.js'
 import type { Channel } from './channel.js'
 import type { ConnectionState, EventHandler } from './types.js'
 
@@ -42,6 +43,7 @@ export function createSocketHooks<Registry = never>() {
     if (!socket) {
       throw new Error('SocketProvider is missing')
     }
+
     return socket
   }
 
@@ -50,6 +52,7 @@ export function createSocketHooks<Registry = never>() {
       if (!owned) {
         return
       }
+
       return acquireSocketOwnership(socket)
     }, [owned, socket])
 
@@ -71,8 +74,8 @@ export function createSocketHooks<Registry = never>() {
   ): FrameworkChannel<Registry, Args[0]> | null
   function useChannel(pattern: null): null
   function useChannel(
-    ...args: [pattern: FrameworkChannelPattern<Registry> | null, parameters?: object]
-  ): Channel<any> | null {
+    ...args: [pattern: FrameworkChannelPattern<Registry> | null, parameters?: ChannelParameterValues]
+  ): Channel<unknown> | null {
     const [pattern, parameters] = args
     const socket = useSocket()
     const name = pattern === null ? null : buildChannelName(pattern, parameters)
@@ -80,7 +83,7 @@ export function createSocketHooks<Registry = never>() {
     const [acquired, setAcquired] = useState<{
       socket: Socket<Registry>
       name: string
-      channel: Channel<any>
+      channel: Channel<unknown>
     } | null>(null)
 
     useEffect(() => {
@@ -120,7 +123,13 @@ export function createSocketHooks<Registry = never>() {
   ): void
   function useChannelEvent(pattern: FrameworkChannelPattern<Registry> | null, ...args: unknown[]): void {
     const socket = useSocket()
-    const { parameterInput: parameters, event, handler } = resolveChannelEventArgs<object, string, unknown>(args)
+
+    const {
+      parameterInput: parameters,
+      event,
+      handler,
+    } = resolveChannelEventArgs<ChannelParameterValues, string, unknown>(args)
+
     const name = pattern === null ? null : buildChannelName(pattern, parameters)
     const handlerRef = useRef(handler)
     handlerRef.current = handler
@@ -129,6 +138,7 @@ export function createSocketHooks<Registry = never>() {
       if (pattern === null || name === null) {
         return
       }
+
       const channelArgs = createChannelCallArgs<Registry>(pattern, parameters)
       const { lease } = acquireChannel(socket, ...channelArgs)
       lease.listen(event, (data) => handlerRef.current(data))

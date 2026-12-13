@@ -1,5 +1,6 @@
 import {
   SERVER_DISCONNECT_CODE,
+  isRecord,
   type ChannelAck,
   type ClientProtocolMessage,
   type ClientRequestMessage,
@@ -18,10 +19,9 @@ function abnormalClosureEvent(): CloseEvent {
   if (typeof CloseEvent === 'function') {
     return new CloseEvent('close', init)
   }
+
   return { type: 'close', ...init } as CloseEvent
 }
-
-type Callable = (...args: never[]) => unknown
 
 type IncomingMessage = Extract<ServerProtocolMessage, { type: 'ack' | 'event' }>
 
@@ -73,11 +73,11 @@ interface ClientSocketSessionOptions {
 
 export class ClientSocketSession {
   #lifecycle: ClientSocketLifecycle = { kind: 'disconnected', reconnectAttempt: 0 }
-  #stateHandlers = new Set<Callable>()
-  #eventHandlers = new Map<string, Set<Callable>>()
+  #stateHandlers = new Set<EventHandler<ConnectionState>>()
+  #eventHandlers = new Map<string, Set<EventHandler<never>>>()
   // Channel frames and lifecycle events for channels, kept apart so a global
   // server event can never reach a channel under an internal name.
-  #internalHandlers = new Map<string, Set<Callable>>()
+  #internalHandlers = new Map<string, Set<EventHandler<never>>>()
   #pendingRequests = new Map<string, PendingRequest>()
   #requestId = 0
   #buildUrl: () => string
@@ -123,6 +123,7 @@ export class ClientSocketSession {
     if (this.#lifecycle.kind === 'connected') {
       return Promise.resolve()
     }
+
     if (this.#lifecycle.kind === 'opening' || this.#lifecycle.kind === 'connecting') {
       return this.#lifecycle.deferred.promise
     }
@@ -165,6 +166,7 @@ export class ClientSocketSession {
       if (automatic) {
         this.#retryAfterAbnormalClosure(disconnected)
       }
+
       return deferred.promise
     }
 
@@ -208,8 +210,9 @@ export class ClientSocketSession {
       this.#emitLifecycle('connect')
 
       if (this.#onConnected) {
-        this.#callHandler(this.#onConnected)
+        callClientHandler(this.#onConnected, undefined)
       }
+
       deferred.resolve()
     }
 
@@ -259,6 +262,7 @@ export class ClientSocketSession {
     if (lifecycle.kind === 'waiting') {
       clearTimeout(lifecycle.timer)
     }
+
     if (lifecycle.kind === 'opening' || lifecycle.kind === 'connecting' || lifecycle.kind === 'opened') {
       lifecycle.deferred.reject(new Error('Socket disconnected'))
     }
@@ -272,6 +276,7 @@ export class ClientSocketSession {
     if ('connection' in lifecycle) {
       lifecycle.connection.socket.close()
     }
+
     this.#rejectPending(new Error('Socket disconnected'))
   }
 
@@ -284,11 +289,9 @@ export class ClientSocketSession {
   }
 
   on<T = unknown>(event: string, handler: EventHandler<T>): () => void {
-    if (!this.#eventHandlers.has(event)) {
-      this.#eventHandlers.set(event, new Set())
-    }
-
-    this.#eventHandlers.get(event)!.add(handler)
+    const handlers = this.#eventHandlers.get(event) ?? new Set()
+    handlers.add(handler)
+    this.#eventHandlers.set(event, handlers)
 
     return () => {
       this.off(event, handler)
@@ -304,7 +307,7 @@ export class ClientSocketSession {
    * `channel:<name>:presence:update`) and lifecycle events. Used by channels.
    */
   onInternal<T = unknown>(event: string, handler: EventHandler<T>): void {
-    const handlers = this.#internalHandlers.get(event) ?? new Set<Callable>()
+    const handlers = this.#internalHandlers.get(event) ?? new Set<EventHandler<never>>()
     handlers.add(handler)
     this.#internalHandlers.set(event, handlers)
   }
@@ -396,30 +399,20 @@ export class ClientSocketSession {
   #parseMessage(raw: unknown): IncomingMessage | null {
     try {
       const data = typeof raw === 'string' ? raw : String(raw)
-      const message = JSON.parse(data) as Record<string, unknown> | null
+      const message: unknown = JSON.parse(data)
 
-      if (!message || typeof message !== 'object' || Array.isArray(message)) {
+      if (!isRecord(message)) {
         return null
       }
 
-      if (
-        message.type === 'ack' &&
-        typeof message.id === 'string' &&
-        ((message.ok === true && message.error === undefined) ||
-          (message.ok === false && typeof message.error === 'string' && message.data === undefined))
-      ) {
-        return message as IncomingMessage
-      }
+      const succeeded = message.ok === true && message.error === undefined
+      const failed = message.ok === false && typeof message.error === 'string' && message.data === undefined
+      const isAck = message.type === 'ack' && typeof message.id === 'string' && (succeeded || failed)
 
-      if (
-        message.type === 'event' &&
-        typeof message.event === 'string' &&
-        (message.channel === undefined || typeof message.channel === 'string')
-      ) {
-        return message as IncomingMessage
-      }
+      const targetsChannel = message.channel === undefined || typeof message.channel === 'string'
+      const isEvent = message.type === 'event' && typeof message.event === 'string' && targetsChannel
 
-      return null
+      return isAck || isEvent ? (message as IncomingMessage) : null
     } catch {
       return null
     }
@@ -525,7 +518,7 @@ export class ClientSocketSession {
     const state = this.state
 
     if (previousState !== state) {
-      this.#stateHandlers.forEach((handler) => this.#callHandler(handler, state))
+      this.#stateHandlers.forEach((handler) => callClientHandler(handler, state))
     }
   }
 
@@ -537,20 +530,17 @@ export class ClientSocketSession {
     }
   }
 
+  // Event data comes from the server unparsed: each handler's type is its caller's promise.
   #emitLocal(event: string, data?: unknown): void {
-    this.#eventHandlers.get(event)?.forEach((handler) => this.#callHandler(handler, data))
+    this.#eventHandlers.get(event)?.forEach((handler) => callClientHandler(handler as EventHandler<unknown>, data))
   }
 
   #emitInternal(event: string, data?: unknown): void {
-    this.#internalHandlers.get(event)?.forEach((handler) => this.#callHandler(handler, data))
+    this.#internalHandlers.get(event)?.forEach((handler) => callClientHandler(handler as EventHandler<unknown>, data))
   }
 
   #emitLifecycle(event: 'connect' | 'disconnect'): void {
     this.#emitInternal(event)
     this.#emitLocal(event)
-  }
-
-  #callHandler(handler: Callable, data?: unknown): void {
-    callClientHandler(handler, data)
   }
 }

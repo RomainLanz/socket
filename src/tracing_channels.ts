@@ -5,56 +5,57 @@ import type {
   SocketConnectMessage,
   SocketDisconnectMessage,
   SocketSubscribeMessage,
+  SocketTracingMessage,
   SocketUnsubscribeMessage,
 } from './types/tracing_channels.js'
-import type { TracingChannel } from 'node:diagnostics_channel'
+import type { TracingChannelSubscribers } from 'node:diagnostics_channel'
 
 type OperationRunner = <Result>(operation: () => Result) => Result
 
-const operationRunners = new WeakMap<object, OperationRunner>()
+const operationRunners = new WeakMap<SocketTracingMessage, OperationRunner>()
 
-export function setTracingOperationRunner(message: object, runner: OperationRunner) {
+export function setTracingOperationRunner(message: SocketTracingMessage, runner: OperationRunner) {
   operationRunners.set(message, runner)
 }
 
-function createTracingChannel<Context extends object>(name: string): TracingChannel<Context, Context> {
+/**
+ * A socket tracing channel. Traced operations run inside the runner registered for their message,
+ * so OpenTelemetry can make the operation's span active while it runs.
+ */
+export interface SocketTracingChannel<Context extends SocketTracingMessage> {
+  subscribe(handlers: TracingChannelSubscribers<Context>): void
+  unsubscribe(handlers: TracingChannelSubscribers<Context>): void
+  traceSync<Result>(operation: () => Result, message: Context): Result
+  tracePromise<Result>(operation: () => Promise<Result>, message: Context): Promise<Result>
+}
+
+function runOperation<Result>(operation: () => Result, message: SocketTracingMessage): Result {
+  const runner = operationRunners.get(message)
+
+  return runner ? runner(operation) : operation()
+}
+
+function createTracingChannel<Context extends SocketTracingMessage>(name: string): SocketTracingChannel<Context> {
   const channel = diagnostics_channel.tracingChannel<Context, Context>(name)
 
   return {
-    start: channel.start,
-    end: channel.end,
-    asyncStart: channel.asyncStart,
-    asyncEnd: channel.asyncEnd,
-    error: channel.error,
-    get hasSubscribers() {
-      return channel.hasSubscribers
-    },
-    subscribe: channel.subscribe.bind(channel),
-    unsubscribe: channel.unsubscribe.bind(channel),
-    traceSync(fn, message = {} as Context, thisArg, ...args) {
+    subscribe: (handlers) => channel.subscribe(handlers),
+    unsubscribe: (handlers) => channel.unsubscribe(handlers),
+    traceSync(operation, message) {
       try {
-        return channel.traceSync(() => {
-          const runner = operationRunners.get(message)
-
-          return runner ? runner(() => Reflect.apply(fn, thisArg, args)) : Reflect.apply(fn, thisArg, args)
-        }, message)
+        return channel.traceSync(() => runOperation(operation, message), message)
       } finally {
         operationRunners.delete(message)
       }
     },
-    async tracePromise(fn, message = {} as Context, thisArg, ...args) {
+    async tracePromise(operation, message) {
       try {
-        return await channel.tracePromise(() => {
-          const runner = operationRunners.get(message)
-
-          return runner ? runner(() => Reflect.apply(fn, thisArg, args)) : Reflect.apply(fn, thisArg, args)
-        }, message)
+        return await channel.tracePromise(() => runOperation(operation, message), message)
       } finally {
         operationRunners.delete(message)
       }
     },
-    traceCallback: channel.traceCallback.bind(channel),
-  } as TracingChannel<Context, Context>
+  }
 }
 
 export const connectChannel = createTracingChannel<SocketConnectMessage>('rlanz.socket.connect')

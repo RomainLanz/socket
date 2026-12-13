@@ -1,7 +1,7 @@
 import { SocketResponseError } from './base_channel.js'
 import { ChannelSubscriptionStorage, type StoredChannelSubscription } from './channel_subscription_storage.js'
 import { PendingWork } from './pending_work.js'
-import type { BaseChannel } from './base_channel.js'
+import type { BaseChannel, ChannelInstance } from './base_channel.js'
 import type { ChannelRouter } from './channel_router.js'
 import type { PresenceData, PresenceManager, PresenceUser } from './presence_manager.js'
 import type { SocketService } from './socket_service.js'
@@ -66,7 +66,7 @@ export class ChannelSubscriptions<User = unknown> {
   #leaveHooks = new PendingWork()
   #closedSockets = new WeakSet<AuthenticatedSocket<User>>()
 
-  static #serializePresenceData(presenceData: PresenceData): Record<string, unknown> {
+  static #serializePresenceData(presenceData: PresenceData) {
     return {
       ...presenceData,
       users: presenceData.users.map((user) => ({
@@ -167,12 +167,14 @@ export class ChannelSubscriptions<User = unknown> {
     let serializationError: unknown
 
     try {
-      if (this.#usesPresence(result.instance)) {
+      const presenceManager = this.#presenceFor(result.instance)
+
+      if (presenceManager) {
         const presenceInfo = result.instance.$getPresenceInfo(socket)
-        const joinedUser = this.#presenceManager!.join(channelName, socket.raw, presenceInfo)
+        const joinedUser = presenceManager.join(channelName, socket.raw, presenceInfo)
         const { joinedAt: _joinedAt, ...member } = joinedUser
 
-        presenceSnapshot = await this.#presenceManager!.snapshot(channelName)
+        presenceSnapshot = await presenceManager.snapshot(channelName)
         presenceData = presenceSnapshot
         const visibleUser = presenceSnapshot.users.find((user) => user.id === presenceInfo.id)
         const wasPresent = Boolean(visibleUser && visibleUser !== joinedUser)
@@ -194,7 +196,7 @@ export class ChannelSubscriptions<User = unknown> {
         // Members may have joined or left while the hooks ran. Each local
         // member's data was validated by its own join and remote members
         // arrive as JSON, so the fresh snapshot needs no serialization check.
-        presenceSnapshot = await this.#presenceManager!.snapshot(channelName)
+        presenceSnapshot = await presenceManager.snapshot(channelName)
         presenceData = presenceSnapshot
       } else {
         try {
@@ -228,23 +230,18 @@ export class ChannelSubscriptions<User = unknown> {
       attempt.joined.resolve(false)
       await this.#detach(attempt)
 
+      let reason = 'Join failed'
+
       if (serializationError) {
+        reason = 'Subscription response is not serializable'
         this.#warn(`failed to serialize subscription response for channel "${channelName}": %s`, serializationError)
-      } else if (!(error instanceof SocketResponseError)) {
+      } else if (error instanceof SocketResponseError) {
+        reason = error.message
+      } else {
         this.#warn(`failed to join channel "${channelName}": %s`, error)
       }
 
-      return {
-        ack: {
-          ok: false,
-          error: serializationError
-            ? 'Subscription response is not serializable'
-            : error instanceof SocketResponseError
-              ? error.message
-              : 'Join failed',
-        },
-        created: false,
-      }
+      return { ack: { ok: false, error: reason }, created: false }
     }
 
     return {
@@ -336,32 +333,19 @@ export class ChannelSubscriptions<User = unknown> {
   ): Promise<void> {
     const { socket, subscription } = attempt
     const { channelName } = subscription
+    const presenceManager = this.#presenceFor(subscription.instance)
 
-    if (this.#usesPresence(subscription.instance)) {
+    if (presenceManager) {
       try {
-        let presenceData = await this.#presenceManager!.snapshot(channelName)
-        this.#socketService
-          .to(channelName)
-          .emit('presence:update', ChannelSubscriptions.#serializePresenceData(presenceData))
-
-        if (lastLocalUser && (await attempt.memberJoined.promise)) {
-          // The member may have rejoined while its onMemberJoin was running.
-          // Skipping the leave then is the lesser evil: that member gets two
-          // onMemberJoin and one onMemberLeave, instead of a leave while present.
-          if (duringJoin) {
-            presenceData = await this.#presenceManager!.snapshot(channelName)
-          }
-          if (!presenceData.users.some((user) => user.id === lastLocalUser.id)) {
-            const { joinedAt: _joinedAt, ...member } = lastLocalUser
-            await subscription.instance.onMemberLeave?.(socket, member, ...subscription.paramValues)
-          }
-        }
+        await this.#leavePresence(presenceManager, attempt, lastLocalUser, duringJoin)
       } catch (error) {
         this.#warn(`failed to update presence while leaving channel "${channelName}": %s`, error)
       }
     }
 
-    if (!(await attempt.joined.promise)) {
+    const joined = await attempt.joined.promise
+
+    if (!joined) {
       return
     }
 
@@ -439,8 +423,52 @@ export class ChannelSubscriptions<User = unknown> {
     }
   }
 
-  #usesPresence(instance: BaseChannel<any, any>): boolean {
-    return Boolean((instance.constructor as typeof BaseChannel).options?.presence && this.#presenceManager)
+  /** The presence manager when the channel uses presence. */
+  #presenceFor(instance: ChannelInstance): PresenceManager | undefined {
+    return (instance.constructor as typeof BaseChannel).options?.presence ? this.#presenceManager : undefined
+  }
+
+  /**
+   * Publishes the presence left after a socket leaves, and runs onMemberLeave
+   * when that socket was the member's last local one.
+   */
+  async #leavePresence(
+    presenceManager: PresenceManager,
+    attempt: SubscriptionAttempt<User>,
+    lastLocalUser: PresenceUser | undefined,
+    duringJoin: boolean,
+  ): Promise<void> {
+    const { socket, subscription } = attempt
+    const { channelName } = subscription
+    let presenceData = await presenceManager.snapshot(channelName)
+
+    this.#socketService
+      .to(channelName)
+      .emit('presence:update', ChannelSubscriptions.#serializePresenceData(presenceData))
+
+    if (!lastLocalUser) {
+      return
+    }
+
+    const memberJoined = await attempt.memberJoined.promise
+
+    if (!memberJoined) {
+      return
+    }
+
+    // The member may have rejoined while its onMemberJoin was running.
+    // Skipping the leave then is the lesser evil: that member gets two
+    // onMemberJoin and one onMemberLeave, instead of a leave while present.
+    if (duringJoin) {
+      presenceData = await presenceManager.snapshot(channelName)
+    }
+
+    if (presenceData.users.some((user) => user.id === lastLocalUser.id)) {
+      return
+    }
+
+    const { joinedAt: _joinedAt, ...member } = lastLocalUser
+    await subscription.instance.onMemberLeave?.(socket, member, ...subscription.paramValues)
   }
 
   async #refreshExistingSubscription(

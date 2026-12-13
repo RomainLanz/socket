@@ -21,10 +21,7 @@ export function onMessage<EventName extends string>(event: EventName): MethodDec
     const constructor = target.constructor
     const handlers = [...(decoratedHandlers.get(constructor) ?? [])]
 
-    handlers.push({
-      event,
-      methodName: propertyKey,
-    })
+    handlers.push({ event, methodName: propertyKey })
 
     decoratedHandlers.set(constructor, handlers)
   }
@@ -35,38 +32,41 @@ export function onMessage<EventName extends string>(event: EventName): MethodDec
  * Child classes override parent handlers when the event name is the same.
  */
 export function getDecoratedChannelHandlers<User = unknown>(
+  // oxlint-disable-next-line anti-slop/no-object-parameters -- public API: accepts any decorated instance
   instance: object,
 ): Record<string, DecoratedChannelHandler<User>> {
-  const constructors: object[] = []
-
-  let proto = Object.getPrototypeOf(instance)
-
-  while (proto && proto !== Object.prototype) {
-    const constructor = Reflect.get(proto, 'constructor')
-
-    if (typeof constructor === 'function') {
-      constructors.unshift(constructor)
-    }
-
-    proto = Object.getPrototypeOf(proto)
-  }
-
   // Event names come from clients: without a prototype, only decorated events resolve.
-  const handlers: Record<string, unknown> = Object.create(null)
+  const handlers: Record<string, DecoratedChannelHandler<User>> = Object.create(null)
 
-  for (const constructor of constructors) {
-    const definitions = decoratedHandlers.get(constructor) ?? []
+  // Parents first, so a child handler replaces an inherited one for the same event.
+  for (const constructor of constructorChain(instance.constructor).reverse()) {
+    for (const { event, methodName } of decoratedHandlers.get(constructor) ?? []) {
+      // Resolve the method on the instance, so a child that overrides it without redecorating wins.
+      // oxlint-disable-next-line anti-slop/no-reflect-get -- the name comes from @onMessage, not from clients
+      const method: unknown = Reflect.get(instance, methodName)
 
-    for (const definition of definitions) {
-      const handler = Reflect.get(instance, definition.methodName)
-
-      if (typeof handler !== 'function') {
-        continue
+      if (typeof method === 'function') {
+        handlers[event] = method.bind(instance)
       }
-
-      handlers[definition.event] = handler.bind(instance)
     }
   }
 
-  return handlers as Record<string, DecoratedChannelHandler<User>>
+  return handlers
+}
+
+/**
+ * Lists a class and its parent classes, from the class itself up to the root class.
+ */
+function constructorChain(start: Function): object[] {
+  const chain: object[] = []
+
+  for (
+    let constructor: object = start;
+    constructor !== Function.prototype;
+    constructor = Object.getPrototypeOf(constructor)
+  ) {
+    chain.push(constructor)
+  }
+
+  return chain
 }
