@@ -49,7 +49,7 @@ function writeFiles(root: string, files: Record<string, string>) {
 
 /** Source of a minimal channel file. */
 function channelSource(className: string, pattern: string) {
-  return `import { BaseChannel } from '@rlanz/socket'\nexport default class ${className} extends BaseChannel { static pattern = '${pattern}' }`
+  return `import { BaseChannel } from '@adonisjs/socket'\nexport default class ${className} extends BaseChannel { static pattern = '${pattern}' }`
 }
 
 /** Generates the client registry for channel classes, each made to extend BaseChannel. */
@@ -63,7 +63,7 @@ async function generate(files: { name: string; source: string }[]) {
         `export default class $1 extends BaseChannel$2{`,
       )
 
-      return [`app/channels/${file.name}`, `import { BaseChannel } from '@rlanz/socket'\n${source}`]
+      return [`app/channels/${file.name}`, `import { BaseChannel } from '@adonisjs/socket'\n${source}`]
     })
 
     writeFiles(root, Object.fromEntries(channels))
@@ -93,7 +93,7 @@ test.group('assembler hook', () => {
       {
         name: 'chat_channel.ts',
         source: `
-          import { onMessage as socketMessage } from '@rlanz/socket/decorators'
+          import { onMessage as socketMessage } from '@adonisjs/socket/decorators'
           export default class ChatChannel {
             static pattern = 'chat/:roomId'
             @socketMessage('chat:send')
@@ -104,7 +104,7 @@ test.group('assembler hook', () => {
       {
         name: 'alerts_channel.ts',
         source: `
-          import { onMessage as socketMessage } from '@rlanz/socket/decorators'
+          import { onMessage as socketMessage } from '@adonisjs/socket/decorators'
           export default class AlertsChannel {
             static pattern = 'alerts'
             @socketMessage('alerts:read')
@@ -308,7 +308,7 @@ test.group('assembler hook', () => {
           }
         `.replace(
           'export default class PayloadsChannel',
-          `import { onMessage } from '@rlanz/socket/decorators'\nexport default class PayloadsChannel`,
+          `import { onMessage } from '@adonisjs/socket/decorators'\nexport default class PayloadsChannel`,
         ),
       },
     ])
@@ -410,7 +410,7 @@ test.group('assembler hook', () => {
         generate([
           {
             name: 'invalid_channel.ts',
-            source: `import { onMessage } from '@rlanz/socket/decorators'
+            source: `import { onMessage } from '@adonisjs/socket/decorators'
             export default class InvalidChannel {
               static pattern = 'invalid'
               @onMessage(event) send() {}
@@ -456,7 +456,7 @@ test.group('assembler hook', () => {
           generate([
             {
               name: 'invalid_signature_channel.ts',
-              source: `import { onMessage } from '@rlanz/socket/decorators'
+              source: `import { onMessage } from '@adonisjs/socket/decorators'
                 export default class InvalidSignatureChannel {
                   static pattern = 'invalid'
                   ${source}
@@ -491,7 +491,7 @@ test.group('assembler hook', () => {
           {
             name: 'static_channel.ts',
             source: `
-              import * as socket from '@rlanz/socket/decorators'
+              import * as socket from '@adonisjs/socket/decorators'
               export default class StaticChannel {
                 static pattern = 'static'
                 @socket.onMessage('send') static send() {}

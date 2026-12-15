@@ -1,5 +1,5 @@
 {
-  "name": "@rlanz/socket",
+  "name": "@adonisjs/socket",
   "version": "0.2.5",
   "description": "WebSocket integration for AdonisJS",
   "type": "module",
@@ -118,13 +118,13 @@
     "websocket",
     "realtime"
   ],
-  "homepage": "https://github.com/rlanz/socket#readme",
+  "homepage": "https://github.com/adonisjs/socket#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/RomainLanz/socket"
+    "url": "git+https://github.com/adonisjs/socket.git"
   },
   "bugs": {
-    "url": "https://github.com/rlanz/socket/issues"
+    "url": "https://github.com/adonisjs/socket/issues"
   },
   "author": "Romain Lanz <romain.lanz@pm.me>",
   "publishConfig": {

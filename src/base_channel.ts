@@ -41,7 +41,7 @@ export class MissingPresenceInfoError extends SocketResponseError {
  *
  * @example With presence and decorated handlers
  * ```ts
- * import { onMessage } from '@rlanz/socket/decorators'
+ * import { onMessage } from '@adonisjs/socket/decorators'
  *
  * export default class ChatChannel extends BaseChannel {
  *   static pattern = 'chat/:roomId'

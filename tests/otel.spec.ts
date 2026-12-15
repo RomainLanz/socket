@@ -102,7 +102,7 @@ test.group('socket instrumentation', (group) => {
     const unregister = registerInstrumentations({ instrumentations: [instrumentation] })
 
     try {
-      assert.isTrue(diagnosticsChannel.tracingChannel('rlanz.socket.connect').hasSubscribers)
+      assert.isTrue(diagnosticsChannel.tracingChannel('adonisjs.socket.connect').hasSubscribers)
     } finally {
       unregister()
     }
@@ -132,7 +132,7 @@ test.group('socket instrumentation', (group) => {
         .getMetrics()
         .flatMap((resource) => resource.scopeMetrics)
         .flatMap((scope) => scope.metrics)
-        .find((item) => item.descriptor.name === 'rlanz_socket_connections_total')
+        .find((item) => item.descriptor.name === 'adonisjs_socket_connections_total')
 
       assert.equal(metric?.dataPoints[0]?.value, 1)
     } finally {
@@ -187,7 +187,7 @@ test.group('socket instrumentation', (group) => {
           .getMetrics()
           .flatMap((resource) => resource.scopeMetrics)
           .flatMap((scope) => scope.metrics)
-          .find((item) => item.descriptor.name === 'rlanz_socket_subscriptions_active')
+          .find((item) => item.descriptor.name === 'adonisjs_socket_subscriptions_active')
           ?.dataPoints.reduce((total, point) => total + (point.value as number), 0) ?? 0
 
       assert.equal(activeSubscriptions, 0)

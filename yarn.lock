@@ -310,6 +310,70 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@adonisjs/socket@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "@adonisjs/socket@workspace:."
+  dependencies:
+    "@adonisjs/assembler": "npm:^8.0.0"
+    "@adonisjs/core": "npm:^7.6.0"
+    "@adonisjs/tsconfig": "npm:^2.0.0"
+    "@boringnode/bus": "npm:^0.10.0"
+    "@boringnode/route-matcher": "npm:^0.1.1"
+    "@boringnode/tooling": "npm:^0.1.0"
+    "@japa/assert": "npm:^4.2.0"
+    "@japa/runner": "npm:^5.3.0"
+    "@lukeed/ms": "npm:^2.0.2"
+    "@opentelemetry/api": "npm:^1.9.1"
+    "@opentelemetry/context-async-hooks": "npm:^2.7.1"
+    "@opentelemetry/core": "npm:^2.7.1"
+    "@opentelemetry/instrumentation": "npm:^0.218.0"
+    "@opentelemetry/sdk-metrics": "npm:^2.7.1"
+    "@opentelemetry/sdk-trace-base": "npm:^2.7.1"
+    "@poppinss/middleware": "npm:^3.2.7"
+    "@poppinss/ts-exec": "npm:^1.4.4"
+    "@release-it/conventional-changelog": "npm:^12.0.0"
+    "@types/node": "npm:^24.0.0"
+    "@types/react": "npm:^19.1.9"
+    "@types/react-test-renderer": "npm:^19.1.0"
+    "@types/scheduler": "npm:^0"
+    "@types/ws": "npm:^8.18.1"
+    del-cli: "npm:^7.0.0"
+    emittery: "npm:^1.2.0"
+    oxfmt: "npm:^0.82.0"
+    oxlint: "npm:^1.97.0"
+    react: "npm:^19.1.1"
+    react-test-renderer: "npm:^19.1.1"
+    reflect-metadata: "npm:^0.2.2"
+    release-it: "npm:^19.2.4"
+    scheduler: "npm:^0.27.0"
+    tsup: "npm:^8.5.1"
+    typescript: "npm:^5.9.3"
+    vue: "npm:^3.5.18"
+    ws: "npm:^8.21.0"
+  peerDependencies:
+    "@adonisjs/assembler": ^8.0.0
+    "@adonisjs/core": ^7.6.0
+    "@opentelemetry/api": ^1.9.0
+    "@opentelemetry/instrumentation": ">=0.200.0 <1.0.0"
+    react: ^18.0.0 || ^19.0.0
+    typescript: ^5.9.0 || ^6.0.0
+    vue: ^3.3.0
+  peerDependenciesMeta:
+    "@adonisjs/assembler":
+      optional: true
+    "@opentelemetry/api":
+      optional: true
+    "@opentelemetry/instrumentation":
+      optional: true
+    react:
+      optional: true
+    typescript:
+      optional: true
+    vue:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
 "@adonisjs/tsconfig@npm:^2.0.0":
   version: 2.0.0
   resolution: "@adonisjs/tsconfig@npm:2.0.0"
@@ -1946,70 +2010,6 @@ __metadata:
   checksum: 10c0/cadbaf342938ddf5e6107f5af2b617ce98a2fba80de6be40d45f5fefa0440d0e02417774d9fcb755e6048dd11746f0ab0bb63567853aba8f86a99311fe279de2
   languageName: node
   linkType: hard
-
-"@rlanz/socket@workspace:.":
-  version: 0.0.0-use.local
-  resolution: "@rlanz/socket@workspace:."
-  dependencies:
-    "@adonisjs/assembler": "npm:^8.0.0"
-    "@adonisjs/core": "npm:^7.6.0"
-    "@adonisjs/tsconfig": "npm:^2.0.0"
-    "@boringnode/bus": "npm:^0.10.0"
-    "@boringnode/route-matcher": "npm:^0.1.1"
-    "@boringnode/tooling": "npm:^0.1.0"
-    "@japa/assert": "npm:^4.2.0"
-    "@japa/runner": "npm:^5.3.0"
-    "@lukeed/ms": "npm:^2.0.2"
-    "@opentelemetry/api": "npm:^1.9.1"
-    "@opentelemetry/context-async-hooks": "npm:^2.7.1"
-    "@opentelemetry/core": "npm:^2.7.1"
-    "@opentelemetry/instrumentation": "npm:^0.218.0"
-    "@opentelemetry/sdk-metrics": "npm:^2.7.1"
-    "@opentelemetry/sdk-trace-base": "npm:^2.7.1"
-    "@poppinss/middleware": "npm:^3.2.7"
-    "@poppinss/ts-exec": "npm:^1.4.4"
-    "@release-it/conventional-changelog": "npm:^12.0.0"
-    "@types/node": "npm:^24.0.0"
-    "@types/react": "npm:^19.1.9"
-    "@types/react-test-renderer": "npm:^19.1.0"
-    "@types/scheduler": "npm:^0"
-    "@types/ws": "npm:^8.18.1"
-    del-cli: "npm:^7.0.0"
-    emittery: "npm:^1.2.0"
-    oxfmt: "npm:^0.82.0"
-    oxlint: "npm:^1.97.0"
-    react: "npm:^19.1.1"
-    react-test-renderer: "npm:^19.1.1"
-    reflect-metadata: "npm:^0.2.2"
-    release-it: "npm:^19.2.4"
-    scheduler: "npm:^0.27.0"
-    tsup: "npm:^8.5.1"
-    typescript: "npm:^5.9.3"
-    vue: "npm:^3.5.18"
-    ws: "npm:^8.21.0"
-  peerDependencies:
-    "@adonisjs/assembler": ^8.0.0
-    "@adonisjs/core": ^7.6.0
-    "@opentelemetry/api": ^1.9.0
-    "@opentelemetry/instrumentation": ">=0.200.0 <1.0.0"
-    react: ^18.0.0 || ^19.0.0
-    typescript: ^5.9.0 || ^6.0.0
-    vue: ^3.3.0
-  peerDependenciesMeta:
-    "@adonisjs/assembler":
-      optional: true
-    "@opentelemetry/api":
-      optional: true
-    "@opentelemetry/instrumentation":
-      optional: true
-    react:
-      optional: true
-    typescript:
-      optional: true
-    vue:
-      optional: true
-  languageName: unknown
-  linkType: soft
 
 "@rollup/rollup-android-arm-eabi@npm:4.59.0":
   version: 4.59.0

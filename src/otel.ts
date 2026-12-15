@@ -35,7 +35,7 @@ export interface SocketInstrumentationConfig extends InstrumentationConfig {
   /**
    * The messaging system identifier.
    *
-   * @default '@rlanz/socket'
+   * @default '@adonisjs/socket'
    */
   messagingSystem?: string
 }
@@ -60,7 +60,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
   #broadcastDeliveryCounter!: Counter
 
   constructor(config: SocketInstrumentationConfig = {}) {
-    super('@rlanz/socket', packageJson.version, config)
+    super('@adonisjs/socket', packageJson.version, config)
     this._updateMetricInstruments()
 
     if (this.isEnabled()) {
@@ -69,7 +69,7 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
   }
 
   get #messagingSystem(): string {
-    return this.getConfig().messagingSystem ?? '@rlanz/socket'
+    return this.getConfig().messagingSystem ?? '@adonisjs/socket'
   }
 
   protected init() {
@@ -81,28 +81,28 @@ export class SocketInstrumentation extends InstrumentationBase<SocketInstrumenta
       return
     }
 
-    this.#connectionCounter = this.meter.createCounter('rlanz_socket_connections_total', {
+    this.#connectionCounter = this.meter.createCounter('adonisjs_socket_connections_total', {
       description: 'Total number of accepted socket connections',
     })
-    this.#disconnectionCounter = this.meter.createCounter('rlanz_socket_disconnections_total', {
+    this.#disconnectionCounter = this.meter.createCounter('adonisjs_socket_disconnections_total', {
       description: 'Total number of closed socket connections',
     })
-    this.#activeConnections = this.meter.createUpDownCounter('rlanz_socket_connections_active', {
+    this.#activeConnections = this.meter.createUpDownCounter('adonisjs_socket_connections_active', {
       description: 'Number of currently active socket connections',
     })
-    this.#subscriptionCounter = this.meter.createCounter('rlanz_socket_subscriptions_total', {
+    this.#subscriptionCounter = this.meter.createCounter('adonisjs_socket_subscriptions_total', {
       description: 'Total number of successful channel subscriptions',
     })
-    this.#activeSubscriptions = this.meter.createUpDownCounter('rlanz_socket_subscriptions_active', {
+    this.#activeSubscriptions = this.meter.createUpDownCounter('adonisjs_socket_subscriptions_active', {
       description: 'Number of currently active channel subscriptions',
     })
-    this.#messageCounter = this.meter.createCounter('rlanz_socket_messages_total', {
+    this.#messageCounter = this.meter.createCounter('adonisjs_socket_messages_total', {
       description: 'Total number of channel messages received from clients',
     })
-    this.#broadcastCounter = this.meter.createCounter('rlanz_socket_broadcasts_total', {
+    this.#broadcastCounter = this.meter.createCounter('adonisjs_socket_broadcasts_total', {
       description: 'Total number of broadcast operations',
     })
-    this.#broadcastDeliveryCounter = this.meter.createCounter('rlanz_socket_broadcast_deliveries_total', {
+    this.#broadcastDeliveryCounter = this.meter.createCounter('adonisjs_socket_broadcast_deliveries_total', {
       description: 'Total number of socket deliveries made by broadcast operations',
     })
   }

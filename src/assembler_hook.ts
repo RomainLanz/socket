@@ -93,14 +93,14 @@ function collectChannelImports(source: TypeScript.SourceFile): ChannelImports {
 
     const module = statement.moduleSpecifier.text
 
-    if (module !== '@rlanz/socket/decorators' && module !== '@rlanz/socket') {
+    if (module !== '@adonisjs/socket/decorators' && module !== '@adonisjs/socket') {
       continue
     }
 
     const bindings = statement.importClause?.namedBindings
 
     if (bindings && ts.isNamespaceImport(bindings)) {
-      const namespaces = module === '@rlanz/socket/decorators' ? decoratorNamespaces : socketNamespaces
+      const namespaces = module === '@adonisjs/socket/decorators' ? decoratorNamespaces : socketNamespaces
       namespaces.add(bindings.name.text)
 
       continue
@@ -113,11 +113,11 @@ function collectChannelImports(source: TypeScript.SourceFile): ChannelImports {
     for (const binding of bindings.elements) {
       const importedName = (binding.propertyName ?? binding.name).text
 
-      if (module === '@rlanz/socket/decorators' && importedName === 'onMessage') {
+      if (module === '@adonisjs/socket/decorators' && importedName === 'onMessage') {
         decoratorImports.add(binding.name.text)
       }
 
-      if (module === '@rlanz/socket' && importedName === 'BaseChannel') {
+      if (module === '@adonisjs/socket' && importedName === 'BaseChannel') {
         baseChannelImports.add(binding.name.text)
       }
     }
@@ -275,7 +275,7 @@ function inspectChannel(filePath: string, importPath: string): Channel | string 
   if (!directlyExtendsBaseChannel(channelClass, imports)) {
     return (
       `Omitted ${importPath}: generated contracts do not support channel inheritance; ` +
-      'the default export must directly extend BaseChannel imported from @rlanz/socket.'
+      'the default export must directly extend BaseChannel imported from @adonisjs/socket.'
     )
   }
 

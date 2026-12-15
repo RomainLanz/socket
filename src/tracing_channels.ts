@@ -58,14 +58,14 @@ function createTracingChannel<Context extends SocketTracingMessage>(name: string
   }
 }
 
-export const connectChannel = createTracingChannel<SocketConnectMessage>('rlanz.socket.connect')
+export const connectChannel = createTracingChannel<SocketConnectMessage>('adonisjs.socket.connect')
 
-export const disconnectChannel = createTracingChannel<SocketDisconnectMessage>('rlanz.socket.disconnect')
+export const disconnectChannel = createTracingChannel<SocketDisconnectMessage>('adonisjs.socket.disconnect')
 
-export const subscribeChannel = createTracingChannel<SocketSubscribeMessage>('rlanz.socket.subscribe')
+export const subscribeChannel = createTracingChannel<SocketSubscribeMessage>('adonisjs.socket.subscribe')
 
-export const unsubscribeChannel = createTracingChannel<SocketUnsubscribeMessage>('rlanz.socket.unsubscribe')
+export const unsubscribeChannel = createTracingChannel<SocketUnsubscribeMessage>('adonisjs.socket.unsubscribe')
 
-export const channelMessageChannel = createTracingChannel<SocketChannelMessage>('rlanz.socket.message')
+export const channelMessageChannel = createTracingChannel<SocketChannelMessage>('adonisjs.socket.message')
 
-export const broadcastChannel = createTracingChannel<SocketBroadcastMessage>('rlanz.socket.broadcast')
+export const broadcastChannel = createTracingChannel<SocketBroadcastMessage>('adonisjs.socket.broadcast')

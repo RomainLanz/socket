@@ -59,8 +59,8 @@ test.group('packaged consumers', () => {
     await mkdir(plainClient)
     await writeConsumer(
       plainClient,
-      `import { Socket } from '@rlanz/socket/client'
-import type { ChannelAck, SocketOptions, SubscribeResult } from '@rlanz/socket/client/types'
+      `import { Socket } from '@adonisjs/socket/client'
+import type { ChannelAck, SocketOptions, SubscribeResult } from '@adonisjs/socket/client/types'
 
 const options: SocketOptions = { autoReconnect: false }
 const success: ChannelAck<number> = { ok: true, data: 1 }
@@ -79,12 +79,13 @@ void [new Socket(options), success, failure, contradictorySuccess, missingError]
     for (const consumer of [
       {
         name: 'react-client',
-        source: "import { createSocketHooks } from '@rlanz/socket/client/react'\nvoid createSocketHooks()\n",
+        source: "import { createSocketHooks } from '@adonisjs/socket/client/react'\nvoid createSocketHooks()\n",
         packages: ['typescript@^5.9.0', 'react@^19.0.0', '@types/react@^19.0.0'],
       },
       {
         name: 'vue-client',
-        source: "import { createSocketComposables } from '@rlanz/socket/client/vue'\nvoid createSocketComposables()\n",
+        source:
+          "import { createSocketComposables } from '@adonisjs/socket/client/vue'\nvoid createSocketComposables()\n",
         packages: ['typescript@^5.9.0', 'vue@^3.3.0'],
       },
     ]) {
@@ -102,7 +103,7 @@ void [new Socket(options), success, failure, contradictorySuccess, missingError]
       `${publicExports
         .map((specifier) => `type Export${publicExports.indexOf(specifier)} = typeof import('${specifier}')`)
         .join('\n')}
-import type { AuthenticatedSocket } from '@rlanz/socket/types'
+import type { AuthenticatedSocket } from '@adonisjs/socket/types'
 // ws types ship with the package, so the connection is typed without installing @types/ws.
 export function readConnection(connection: AuthenticatedSocket['raw']['connection']) {
   // @ts-expect-error not a WebSocket member
@@ -128,13 +129,13 @@ export function readConnection(connection: AuthenticatedSocket['raw']['connectio
     await writeFile(
       join(completeConsumer, 'consumer.js'),
       `${publicExports.map((specifier) => `import.meta.resolve('${specifier}')`).join('\n')}\n${publicExports
-        .filter((specifier) => specifier !== '@rlanz/socket/services/main')
+        .filter((specifier) => specifier !== '@adonisjs/socket/services/main')
         .map((specifier) => `await import('${specifier}')`)
         .join('\n')}\n`,
     )
     await execFileAsync(process.execPath, ['consumer.js'], { cwd: completeConsumer })
 
-    const packageJsonPath = join(completeConsumer, 'node_modules', '@rlanz', 'socket', 'package.json')
+    const packageJsonPath = join(completeConsumer, 'node_modules', '@adonisjs', 'socket', 'package.json')
     const packageJsonText = await readFile(packageJsonPath, 'utf8')
     const packageJson = JSON.parse(packageJsonText)
 

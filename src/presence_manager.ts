@@ -1,6 +1,6 @@
 import type { PresenceInfo } from './types.js'
 
-export const PRESENCE_DATA_KEY = '__rlanzSocketPresence'
+export const PRESENCE_DATA_KEY = '__adonisjsSocketPresence'
 
 type PresenceSocketData = Record<string, unknown> & {
   [PRESENCE_DATA_KEY]?: Record<string, PresenceUser>
