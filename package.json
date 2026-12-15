@@ -50,7 +50,7 @@
     "@poppinss/middleware": "^3.2.7",
     "@types/ws": "^8.18.1",
     "emittery": "^1.2.0",
-    "ws": "^8.21.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@adonisjs/assembler": "^8.0.0",
